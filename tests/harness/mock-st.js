@@ -22,6 +22,7 @@
         MESSAGE_EDITED: 'message_edited',
         MESSAGE_RECEIVED: 'message_received',
         CHARACTER_MESSAGE_RENDERED: 'character_message_rendered',
+        GENERATION_STARTED: 'generation_started',
         GENERATION_ENDED: 'generation_ended',
     };
 

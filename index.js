@@ -88,10 +88,16 @@ function registerEvents(context) {
 
     for (const name of ['CHAT_CHANGED', 'CHAT_CREATED', 'CHAT_DELETED']) {
         on(name, () => {
+            // SillyTavern's clearChat() empties every extension prompt when a chat is opened
+            // or created, so put the HUD prompt back before the next generation.
+            refreshPrompt();
             resetSnapshot();
             scheduleRecompute();
         });
     }
+
+    // Re-assert the prompt right before each generation in case anything else cleared it.
+    on('GENERATION_STARTED', () => refreshPrompt());
 
     for (const name of [
         'MESSAGE_DELETED',
