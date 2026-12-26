@@ -1,0 +1,54 @@
+/**
+ * Shared constants for the HUD Menu extension.
+ */
+
+export const MODULE_NAME = 'hud_menu';
+
+/** Key of the prompt injected through setExtensionPrompt(). */
+export const PROMPT_KEY = 'hud_menu';
+
+/** Fence name used for the hidden JSON block in assistant replies. */
+export const HUD_FENCE = 'hud-menu';
+
+/** setExtensionPrompt() position: extension_prompt_types.IN_CHAT (public/script.js). */
+export const HUD_PROMPT_POSITION = 1;
+
+/** setExtensionPrompt() role: extension_prompt_roles.SYSTEM (public/script.js). */
+export const HUD_PROMPT_ROLE = 0;
+
+/** Extension id used by renderExtensionTemplateAsync() (folder name on GitHub install). */
+export const EXTENSION_PATH = 'third-party/HUDMenu';
+
+/** Template id passed to renderExtensionTemplateAsync(). */
+export const TEMPLATE_ID = 'templates/hud';
+
+export const TRACKER_TYPES = Object.freeze(['number', 'text', 'prose']);
+export const DISPLAY_MODES = Object.freeze(['value', 'bar']);
+
+export const DEFAULT_BAR_COLOR = '#e05252';
+export const DEFAULT_BAR_MIN = 0;
+export const DEFAULT_BAR_MAX = 100;
+
+export const MAX_LABEL_LENGTH = 60;
+export const MAX_PROMPT_LENGTH = 8000;
+export const MAX_UNIT_LENGTH = 12;
+export const MAX_EMOJI_LENGTH = 16;
+export const MAX_TAB_NAME_LENGTH = 40;
+export const MAX_KEY_LENGTH = 40;
+
+/** Uploaded icons are downscaled to this many pixels on the longest side. */
+export const MAX_ICON_SIZE = 128;
+
+/** Every file the extension stores starts with this prefix. */
+export const ICON_FILE_PREFIX = 'hud_menu_icon_';
+
+export const ICON_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif';
+
+export const DEFAULT_SETTINGS = Object.freeze({
+    version: 1,
+    tabs: [],
+    ui: {
+        button: { x: null, y: null },
+        buttonVisible: true,
+    },
+});

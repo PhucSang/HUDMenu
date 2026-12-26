@@ -1,0 +1,18 @@
+{
+    "display_name": "HUD Menu",
+    "loading_order": 100,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "PhucSang",
+    "version": "0.1.0",
+    "homePage": "https://github.com/PhucSang/HUDMenu",
+    "auto_update": false,
+    "minimum_client_version": "1.20.0",
+    "hooks": {
+        "activate": "onActivate",
+        "disable": "onDisable",
+        "clean": "onClean"
+    }
+}

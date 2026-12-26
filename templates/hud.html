@@ -1,0 +1,183 @@
+<div id="hud_menu_root" class="hud-menu-root">
+    <button id="hud_menu_fab" class="hud-menu-fab interactable" type="button" aria-label="Open HUD Menu" title="HUD Menu">
+        <i class="fa-solid fa-table-columns" aria-hidden="true"></i>
+    </button>
+
+    <div id="hud_menu_overlay" class="hud-menu-overlay hud-menu-hidden">
+        <section class="hud-menu-panel" role="dialog" aria-modal="true" aria-label="HUD Menu">
+            <header class="hud-menu-header">
+                <button id="hud_menu_back" class="hud-menu-icon-btn interactable hud-menu-hidden" type="button" aria-label="Back" title="Back">
+                    <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
+                </button>
+                <h2 id="hud_menu_title" class="hud-menu-title">HUD Menu</h2>
+                <button id="hud_menu_settings_btn" class="hud-menu-icon-btn interactable" type="button" aria-label="Settings" title="Settings">
+                    <i class="fa-solid fa-gear" aria-hidden="true"></i>
+                </button>
+                <button id="hud_menu_close" class="hud-menu-icon-btn interactable" type="button" aria-label="Close" title="Close">
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                </button>
+            </header>
+
+            <div id="hud_menu_main" class="hud-menu-page">
+                <nav id="hud_menu_tabbar" class="hud-menu-tabbar" aria-label="HUD tabs"></nav>
+                <div id="hud_menu_cards" class="hud-menu-cards"></div>
+            </div>
+
+            <div id="hud_menu_settings" class="hud-menu-page hud-menu-hidden">
+                <div class="hud-menu-scroll">
+                    <div class="hud-menu-section">
+                        <div class="hud-menu-section-title">Tabs</div>
+                        <div id="hud_menu_settings_tabs" class="hud-menu-list"></div>
+                        <button id="hud_menu_add_tab" class="hud-menu-btn hud-menu-btn-primary interactable" type="button">
+                            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add tab
+                        </button>
+                    </div>
+                    <div class="hud-menu-section">
+                        <div class="hud-menu-section-title">Floating button</div>
+                        <label class="hud-menu-check">
+                            <input id="hud_menu_show_fab" type="checkbox">
+                            <span>Show floating button</span>
+                        </label>
+                        <button id="hud_menu_reset_fab" class="hud-menu-btn interactable" type="button">Reset button position</button>
+                        <div class="hud-menu-hint">When the button is hidden, type /hud in the chat to open this menu.</div>
+                    </div>
+                    <div class="hud-menu-hint">Trackers are shared by every chat and character.</div>
+                </div>
+            </div>
+
+            <div id="hud_menu_tab_editor" class="hud-menu-page hud-menu-hidden">
+                <div class="hud-menu-scroll">
+                    <div class="hud-menu-field">
+                        <label for="hud_menu_tab_name">Tab name</label>
+                        <input id="hud_menu_tab_name" type="text" maxlength="40" autocomplete="off" placeholder="e.g. Status">
+                    </div>
+                    <div class="hud-menu-field">
+                        <label for="hud_menu_tab_icon">Tab icon (emoji, optional)</label>
+                        <input id="hud_menu_tab_icon" type="text" maxlength="8" autocomplete="off" placeholder="e.g. ❤️">
+                    </div>
+                    <div id="hud_menu_tab_error" class="hud-menu-error hud-menu-hidden"></div>
+                    <div class="hud-menu-row">
+                        <button id="hud_menu_tab_save" class="hud-menu-btn hud-menu-btn-primary interactable" type="button">Save</button>
+                        <button id="hud_menu_tab_delete" class="hud-menu-btn hud-menu-btn-danger interactable" type="button">Delete tab</button>
+                    </div>
+                    <div id="hud_menu_tab_trackers_section" class="hud-menu-section">
+                        <div class="hud-menu-section-title">Trackers</div>
+                        <div id="hud_menu_tab_trackers" class="hud-menu-list"></div>
+                        <button id="hud_menu_add_tracker" class="hud-menu-btn hud-menu-btn-primary interactable" type="button">
+                            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add tracker
+                        </button>
+                    </div>
+                    <div id="hud_menu_tab_new_hint" class="hud-menu-hint hud-menu-hidden">Save the tab first, then you can add trackers to it.</div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <div id="hud_menu_sheet_backdrop" class="hud-menu-sheet-backdrop hud-menu-hidden"></div>
+    <div id="hud_menu_tracker_sheet" class="hud-menu-sheet hud-menu-hidden" role="dialog" aria-modal="true" aria-label="Tracker editor">
+        <div class="hud-menu-sheet-head">
+            <h3 id="hud_menu_tracker_sheet_title">New Tracker</h3>
+            <button id="hud_menu_tracker_close" class="hud-menu-icon-btn interactable" type="button" aria-label="Close" title="Close">
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+            </button>
+        </div>
+        <div class="hud-menu-sheet-scroll">
+            <div class="hud-menu-field">
+                <label for="hud_menu_tr_name">Name <span class="hud-menu-req">*</span></label>
+                <input id="hud_menu_tr_name" type="text" maxlength="60" autocomplete="off" placeholder="e.g. Hunger">
+            </div>
+            <div class="hud-menu-field">
+                <label for="hud_menu_tr_prompt">Prompt <span class="hud-menu-req">*</span></label>
+                <textarea id="hud_menu_tr_prompt" rows="4" placeholder="What should the AI track, and how does it change?"></textarea>
+                <div id="hud_menu_tr_prompt_hint" class="hud-menu-hint"></div>
+            </div>
+            <div class="hud-menu-field">
+                <div class="hud-menu-label">Data type</div>
+                <div id="hud_menu_tr_type" class="hud-menu-seg" role="group" aria-label="Data type">
+                    <button type="button" class="hud-menu-seg-btn interactable" data-value="number">Number</button>
+                    <button type="button" class="hud-menu-seg-btn interactable" data-value="text">Text</button>
+                    <button type="button" class="hud-menu-seg-btn interactable" data-value="prose">Prose</button>
+                </div>
+                <div id="hud_menu_tr_type_hint" class="hud-menu-hint"></div>
+            </div>
+            <div id="hud_menu_tr_number_opts">
+                <div class="hud-menu-field">
+                    <div class="hud-menu-label">Display</div>
+                    <div id="hud_menu_tr_display" class="hud-menu-seg" role="group" aria-label="Display style">
+                        <button type="button" class="hud-menu-seg-btn interactable" data-value="value">Value</button>
+                        <button type="button" class="hud-menu-seg-btn interactable" data-value="bar">Progress bar</button>
+                    </div>
+                </div>
+                <div id="hud_menu_tr_bar_opts">
+                    <div class="hud-menu-grid-2">
+                        <div class="hud-menu-field">
+                            <label for="hud_menu_tr_min">Min</label>
+                            <input id="hud_menu_tr_min" type="number" step="any" inputmode="decimal">
+                        </div>
+                        <div class="hud-menu-field">
+                            <label for="hud_menu_tr_max">Max</label>
+                            <input id="hud_menu_tr_max" type="number" step="any" inputmode="decimal">
+                        </div>
+                    </div>
+                    <div class="hud-menu-field">
+                        <label for="hud_menu_tr_color">Bar color</label>
+                        <div class="hud-menu-color-row">
+                            <input id="hud_menu_tr_color" type="color" value="#e05252">
+                            <div class="hud-menu-swatches">
+                                <button type="button" class="hud-menu-swatch interactable" data-color="#e05252" style="background:#e05252" aria-label="Red"></button>
+                                <button type="button" class="hud-menu-swatch interactable" data-color="#e88b3a" style="background:#e88b3a" aria-label="Orange"></button>
+                                <button type="button" class="hud-menu-swatch interactable" data-color="#4caf6e" style="background:#4caf6e" aria-label="Green"></button>
+                                <button type="button" class="hud-menu-swatch interactable" data-color="#4f8ff7" style="background:#4f8ff7" aria-label="Blue"></button>
+                                <button type="button" class="hud-menu-swatch interactable" data-color="#9b6ef3" style="background:#9b6ef3" aria-label="Purple"></button>
+                                <button type="button" class="hud-menu-swatch interactable" data-color="#e26fa8" style="background:#e26fa8" aria-label="Pink"></button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="hud-menu-field">
+                    <label for="hud_menu_tr_unit">Unit (optional)</label>
+                    <input id="hud_menu_tr_unit" type="text" maxlength="12" placeholder="e.g. %, kg">
+                </div>
+            </div>
+            <div class="hud-menu-field">
+                <div class="hud-menu-label">Icon (optional)</div>
+                <div class="hud-menu-icon-row">
+                    <div id="hud_menu_tr_icon_preview" class="hud-menu-icon-preview"></div>
+                    <div class="hud-menu-icon-controls">
+                        <input id="hud_menu_tr_emoji" type="text" maxlength="8" autocomplete="off" placeholder="Emoji">
+                        <button id="hud_menu_tr_upload_btn" class="hud-menu-btn interactable" type="button">
+                            <i class="fa-solid fa-upload" aria-hidden="true"></i> Upload image
+                        </button>
+                        <button id="hud_menu_tr_remove_icon" class="hud-menu-btn interactable" type="button">Remove</button>
+                    </div>
+                </div>
+                <input id="hud_menu_tr_file" class="hud-menu-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif">
+                <div class="hud-menu-hint">Uploaded images are resized to 128px and stored as a file.</div>
+            </div>
+            <details class="hud-menu-advanced">
+                <summary>Advanced</summary>
+                <div class="hud-menu-field">
+                    <label for="hud_menu_tr_key">JSON key</label>
+                    <input id="hud_menu_tr_key" type="text" maxlength="40" autocomplete="off" spellcheck="false">
+                    <div class="hud-menu-hint">Name used between the HUD and the AI. Lowercase letters, digits and underscores; keep it stable.</div>
+                </div>
+            </details>
+            <div id="hud_menu_tr_error" class="hud-menu-error hud-menu-hidden"></div>
+        </div>
+        <div class="hud-menu-sheet-foot">
+            <button id="hud_menu_tr_cancel" class="hud-menu-btn interactable" type="button">Cancel</button>
+            <button id="hud_menu_tr_save" class="hud-menu-btn hud-menu-btn-primary interactable" type="button">Save</button>
+        </div>
+    </div>
+
+    <div id="hud_menu_confirm" class="hud-menu-confirm hud-menu-hidden" role="alertdialog" aria-modal="true">
+        <div class="hud-menu-confirm-box">
+            <h3 id="hud_menu_confirm_title"></h3>
+            <p id="hud_menu_confirm_text"></p>
+            <div class="hud-menu-row">
+                <button id="hud_menu_confirm_cancel" class="hud-menu-btn interactable" type="button">Cancel</button>
+                <button id="hud_menu_confirm_ok" class="hud-menu-btn hud-menu-btn-danger interactable" type="button">Delete</button>
+            </div>
+        </div>
+    </div>
+</div>
