@@ -2,7 +2,7 @@
 
 A mobile-first UI extension for [SillyTavern](https://github.com/SillyTavern/SillyTavern) (tested with 1.20.x). It adds a draggable floating button that opens a full-screen HUD: horizontal tabs with cards that show values your AI is asked to track — HP, mood, location, inner thoughts, whatever you define.
 
-- **Read-only main page** — cards only, so accidental taps can't change anything. Editing happens in a separate Settings page.
+- **Read-only main page** — cards only, so accidental taps can't change anything. Editing happens in a separate Settings page, and card arrangement only changes in an explicit *Customize layout* mode.
 - **You define the trackers** — tabs and trackers are global (shared by every chat and character), each with a name, a prompt, a data type, and optional unit/icon.
 - **Hidden JSON contract** — every AI reply ends with an invisible fenced JSON block that SillyTavern never shows in chat. The HUD parses it and updates the cards.
 
@@ -38,6 +38,17 @@ A **tab** has a name and an optional emoji. A **tracker** has:
 | Icon | Emoji, or an uploaded image — resized to ≤128 px and stored as a file in your SillyTavern user files |
 
 Enable switches decide which trackers are actually sent to the AI; disabled ones stay configured but are excluded from the prompt and hidden from the HUD.
+
+### Customizing the layout
+
+The main page is a 6-column grid. Tap **Customize layout** above the cards to rearrange the current tab:
+
+- Drag a card to move it to another cell (e.g. put Money and Energy side by side).
+- Drag the striped corner grip to resize a card in grid cells.
+- Cards snap to the grid and can't overlap — dropping onto an occupied cell snaps back.
+- **Reset** returns the tab to the default one-card-per-row layout, **Done** (or `Esc`) leaves layout mode.
+
+The layout is saved per tab in your settings, so each tab can have its own arrangement. New trackers start full-width and can be moved or resized afterwards; disabled or deleted trackers don't affect the grid.
 
 ### How tracking works
 

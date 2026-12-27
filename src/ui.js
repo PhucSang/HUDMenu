@@ -12,6 +12,7 @@ import {
     uid,
 } from './store.js';
 import { deleteIconFile, prepareIconFile, uploadIconFile } from './icons.js';
+import { GRID_COLUMNS, GRID_ROW_HEIGHT, MAX_CARD_ROWS, canPlace, resolveLayout, sanitizeRect } from './layout.js';
 
 const EMPTY_SNAPSHOT = { values: {}, warnings: {}, lastReplyStatus: 'no_reply' };
 
@@ -76,6 +77,8 @@ export function createHudUI(root, options = {}) {
     let confirmResolve = null;
     let suppressClick = false;
     let drag = null;
+    let layoutEditing = false;
+    let layoutDrag = null;
     let initialized = false;
     const cleanupFns = [];
 
@@ -197,6 +200,11 @@ export function createHudUI(root, options = {}) {
             card.append(warnEl);
         }
 
+        const resizeGrip = make('div', 'hud-menu-resize');
+        resizeGrip.dataset.resize = '1';
+        resizeGrip.setAttribute('aria-hidden', 'true');
+        card.append(resizeGrip);
+
         return card;
     }
 
@@ -245,12 +253,43 @@ export function createHudUI(root, options = {}) {
             button.append(document.createTextNode(tab.name));
             button.addEventListener('click', () => {
                 if (activeTabId === tab.id) return;
+                layoutEditing = false;
+                cancelLayoutDrag();
                 activeTabId = tab.id;
-                renderTabbar();
-                renderCards();
+                renderMain();
             });
             bar.append(button);
         }
+    }
+
+    /* ---------- Grid layout ---------- */
+
+    function applyCardRect(card, rect) {
+        card.style.gridColumn = `${rect.x + 1} / span ${rect.w}`;
+        card.style.gridRow = `${rect.y + 1} / span ${rect.h}`;
+        card.dataset.x = String(rect.x);
+        card.dataset.y = String(rect.y);
+        card.dataset.w = String(rect.w);
+        card.dataset.h = String(rect.h);
+    }
+
+    function readCardRect(card) {
+        return sanitizeRect({
+            x: card.dataset.x,
+            y: card.dataset.y,
+            w: card.dataset.w,
+            h: card.dataset.h,
+        });
+    }
+
+    function saveTabLayout(tab, placements) {
+        const layout = {};
+        for (const item of tab.items) {
+            const rect = placements[item.id] ? sanitizeRect(placements[item.id]) : null;
+            if (rect) layout[item.id] = rect;
+        }
+        tab.layout = layout;
+        saveSettings();
     }
 
     function renderCards() {
@@ -258,6 +297,7 @@ export function createHudUI(root, options = {}) {
         const container = byId('hud_menu_cards');
         const scrollTop = container.scrollTop;
         container.replaceChildren();
+        container.classList.toggle('is-editing', layoutEditing);
 
         if (settings.tabs.length === 0) {
             container.append(renderEmpty(
@@ -285,12 +325,174 @@ export function createHudUI(root, options = {}) {
             return;
         }
 
-        for (const tracker of items) container.append(buildCard(tracker));
+        const placements = resolveLayout(tab.items, tab.layout);
+        for (const tracker of items) {
+            const card = buildCard(tracker);
+            const rect = placements[tracker.id];
+            if (rect) applyCardRect(card, rect);
+            container.append(card);
+        }
         container.scrollTop = scrollTop;
+    }
+
+    function renderLayoutBar() {
+        const tab = getActiveTab();
+        const hasItems = Boolean(tab && tab.items.some(item => item.enabled));
+        setHidden(byId('hud_menu_layout_bar'), !hasItems);
+        setHidden(byId('hud_menu_customize'), layoutEditing);
+        setHidden(byId('hud_menu_edit_actions'), !layoutEditing);
+        setHidden(byId('hud_menu_edit_hint'), !layoutEditing);
     }
 
     function renderMain() {
         renderTabbar();
+        renderLayoutBar();
+        renderCards();
+    }
+
+    /* ---------- Layout editing ---------- */
+
+    function getGridMetrics(container) {
+        const style = getComputedStyle(container);
+        const rect = container.getBoundingClientRect();
+        const padLeft = parseFloat(style.paddingLeft) || 0;
+        const padRight = parseFloat(style.paddingRight) || 0;
+        const padTop = parseFloat(style.paddingTop) || 0;
+        const gap = parseFloat(style.columnGap) || 0;
+        const rowGap = parseFloat(style.rowGap) || gap;
+        const innerWidth = container.clientWidth - padLeft - padRight;
+        const colWidth = Math.max(1, (innerWidth - gap * (GRID_COLUMNS - 1)) / GRID_COLUMNS);
+        const rowHeight = parseFloat(style.gridAutoRows) || GRID_ROW_HEIGHT;
+        return { rect, padLeft, padTop, gap, rowGap, colWidth, rowHeight };
+    }
+
+    function cancelLayoutDrag() {
+        if (!layoutDrag) return;
+        const { card, startRect } = layoutDrag;
+        layoutDrag = null;
+        card.classList.remove('is-dragging', 'is-resizing', 'is-invalid');
+        if (startRect) applyCardRect(card, startRect);
+    }
+
+    function enterLayoutEdit() {
+        const tab = getActiveTab();
+        if (!tab || !tab.items.some(item => item.enabled)) return;
+        layoutEditing = true;
+        renderMain();
+    }
+
+    function exitLayoutEdit() {
+        cancelLayoutDrag();
+        if (!layoutEditing) return;
+        layoutEditing = false;
+        renderMain();
+    }
+
+    function resetLayout() {
+        const tab = getActiveTab();
+        if (!tab) return;
+        cancelLayoutDrag();
+        tab.layout = {};
+        saveSettings();
+        renderCards();
+        notify('success', 'Layout reset');
+    }
+
+    function onCardsPointerDown(event) {
+        if (!layoutEditing || layoutDrag) return;
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        const container = byId('hud_menu_cards');
+        const card = event.target.closest?.('.hud-menu-card');
+        if (!card || !container.contains(card)) return;
+        const tab = getActiveTab();
+        const trackerId = card.dataset.trackerId;
+        const startRect = readCardRect(card);
+        if (!tab || !trackerId || !startRect) return;
+
+        const placements = resolveLayout(tab.items, tab.layout);
+        const others = Object.entries(placements)
+            .filter(([id]) => id !== trackerId)
+            .map(([, rect]) => rect);
+        const maxY = Math.max(
+            startRect.y + startRect.h,
+            ...others.map(rect => rect.y + rect.h),
+        );
+
+        layoutDrag = {
+            pointerId: event.pointerId,
+            card,
+            trackerId,
+            tab,
+            others,
+            startRect,
+            rect: startRect,
+            valid: true,
+            moved: false,
+            resizing: Boolean(event.target.closest?.('.hud-menu-resize')),
+            startX: event.clientX,
+            startY: event.clientY,
+            maxY,
+        };
+        card.classList.add('is-dragging');
+        if (layoutDrag.resizing) card.classList.add('is-resizing');
+        event.preventDefault();
+    }
+
+    function onLayoutPointerMove(event) {
+        if (!layoutDrag || event.pointerId !== layoutDrag.pointerId) return;
+        const drag = layoutDrag;
+        const container = byId('hud_menu_cards');
+        if (!container) {
+            cancelLayoutDrag();
+            return;
+        }
+        const m = getGridMetrics(container);
+        const dx = event.clientX - drag.startX;
+        const dy = event.clientY - drag.startY;
+        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) drag.moved = true;
+
+        const start = drag.startRect;
+        const cols = Math.round(dx / (m.colWidth + m.gap));
+        const rows = Math.round(dy / (m.rowHeight + m.rowGap));
+        let next;
+        if (drag.resizing) {
+            next = {
+                x: start.x,
+                y: start.y,
+                w: clamp(start.w + cols, 1, GRID_COLUMNS - start.x),
+                h: clamp(start.h + rows, 1, MAX_CARD_ROWS),
+            };
+        } else {
+            next = {
+                x: clamp(start.x + cols, 0, GRID_COLUMNS - start.w),
+                y: clamp(start.y + rows, 0, drag.maxY),
+                w: start.w,
+                h: start.h,
+            };
+        }
+
+        drag.rect = next;
+        drag.valid = canPlace(drag.others, next, GRID_COLUMNS);
+        applyCardRect(drag.card, next);
+        drag.card.classList.toggle('is-invalid', !drag.valid);
+        event.preventDefault();
+    }
+
+    function onLayoutPointerUp(event) {
+        if (!layoutDrag || event.pointerId !== layoutDrag.pointerId) return;
+        const drag = layoutDrag;
+        layoutDrag = null;
+        drag.card.classList.remove('is-dragging', 'is-resizing', 'is-invalid');
+
+        const tab = getActiveTab();
+        if (!drag.moved || !drag.valid || !tab || tab.id !== drag.tab.id) {
+            applyCardRect(drag.card, drag.startRect);
+            return;
+        }
+
+        const placements = { ...resolveLayout(tab.items, tab.layout) };
+        placements[drag.trackerId] = drag.rect;
+        saveTabLayout(tab, placements);
         renderCards();
     }
 
@@ -491,6 +693,10 @@ export function createHudUI(root, options = {}) {
     /* ---------- Views ---------- */
 
     function setView(next) {
+        if (next !== 'main') {
+            cancelLayoutDrag();
+            layoutEditing = false;
+        }
         view = next;
         const isMain = view === 'main';
         const isSettings = view === 'settings';
@@ -526,6 +732,8 @@ export function createHudUI(root, options = {}) {
 
     function closeOverlay() {
         if (sheet) closeTrackerSheet();
+        cancelLayoutDrag();
+        layoutEditing = false;
         byId('hud_menu_overlay').classList.add('hud-menu-hidden');
         view = 'main';
     }
@@ -912,6 +1120,26 @@ export function createHudUI(root, options = {}) {
             else setView('main');
         });
 
+        // Layout editing
+        on('hud_menu_customize', 'click', enterLayoutEdit);
+        on('hud_menu_layout_done', 'click', exitLayoutEdit);
+        on('hud_menu_layout_reset', 'click', resetLayout);
+
+        const cardsEl = byId('hud_menu_cards');
+        if (cardsEl) {
+            const onDown = (event) => onCardsPointerDown(event);
+            cardsEl.addEventListener('pointerdown', onDown);
+            cleanupFns.push(() => cardsEl.removeEventListener('pointerdown', onDown));
+        }
+        document.addEventListener('pointermove', onLayoutPointerMove);
+        document.addEventListener('pointerup', onLayoutPointerUp);
+        document.addEventListener('pointercancel', onLayoutPointerUp);
+        cleanupFns.push(() => {
+            document.removeEventListener('pointermove', onLayoutPointerMove);
+            document.removeEventListener('pointerup', onLayoutPointerUp);
+            document.removeEventListener('pointercancel', onLayoutPointerUp);
+        });
+
         on('hud_menu_add_tab', 'click', () => {
             editingTabId = null;
             setView('tabEditor');
@@ -1048,6 +1276,11 @@ export function createHudUI(root, options = {}) {
                 event.preventDefault();
                 return;
             }
+            if (layoutEditing) {
+                exitLayoutEdit();
+                event.preventDefault();
+                return;
+            }
             closeOverlay();
             event.preventDefault();
         };
@@ -1086,10 +1319,12 @@ export function createHudUI(root, options = {}) {
         }
         snapshot = normalized;
         snapshotJson = json;
-        if (isOpen() && view === 'main') renderMain();
+        if (isOpen() && view === 'main' && !layoutDrag) renderMain();
     }
 
     function destroy() {
+        cancelLayoutDrag();
+        layoutEditing = false;
         for (const cleanup of cleanupFns.splice(0)) {
             try {
                 cleanup();

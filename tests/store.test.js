@@ -52,3 +52,27 @@ test('normalizeSettings repairs missing and duplicate data', () => {
     assert.equal(settings.ui.button.y, 120);
     assert.equal(settings.ui.buttonVisible, false);
 });
+
+test('normalizeSettings keeps valid layout rectangles and repairs the rest', () => {
+    const settings = normalizeSettings({
+        tabs: [
+            {
+                id: 'tab_1',
+                name: 'Status',
+                items: [
+                    { id: 'a', key: 'money', label: 'Money', type: 'number' },
+                    { id: 'b', key: 'energy', label: 'Energy', type: 'number', display: 'bar' },
+                ],
+                layout: {
+                    a: { x: 0, y: 0, w: 3, h: 1 },
+                    b: { x: 9, y: 1, w: 'bad', h: 2 },
+                    ghost: { x: 0, y: 3, w: 6, h: 1 },
+                },
+            },
+            { id: 'tab_2', name: 'No layout', items: [] },
+        ],
+    });
+
+    assert.deepEqual(settings.tabs[0].layout, { a: { x: 0, y: 0, w: 3, h: 1 } });
+    assert.deepEqual(settings.tabs[1].layout, {});
+});

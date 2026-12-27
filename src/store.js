@@ -1,3 +1,4 @@
+import { sanitizeRect } from './layout.js';
 import {
     DEFAULT_BAR_COLOR,
     DEFAULT_BAR_MAX,
@@ -169,12 +170,20 @@ export function normalizeSettings(raw) {
                 : 'Tab',
             icon: typeof rawTab.icon === 'string' ? rawTab.icon.slice(0, MAX_EMOJI_LENGTH) : '',
             items: [],
+            layout: {},
         };
 
         const rawItems = Array.isArray(rawTab.items) ? rawTab.items : [];
         for (const rawItem of rawItems) {
             if (!rawItem || typeof rawItem !== 'object') continue;
             tab.items.push(normalizeTracker(rawItem, usedTrackerIds, usedKeys));
+        }
+
+        const rawLayout = rawTab.layout && typeof rawTab.layout === 'object' ? rawTab.layout : {};
+        tab.layout = {};
+        for (const tracker of tab.items) {
+            const rect = sanitizeRect(rawLayout[tracker.id]);
+            if (rect) tab.layout[tracker.id] = rect;
         }
 
         raw.tabs.push(tab);
@@ -266,5 +275,6 @@ export function createTab(name, icon = '') {
         name: String(name).trim().slice(0, MAX_TAB_NAME_LENGTH),
         icon: String(icon ?? '').slice(0, MAX_EMOJI_LENGTH),
         items: [],
+        layout: {},
     };
 }
