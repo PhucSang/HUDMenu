@@ -378,6 +378,10 @@
     #hud_menu_root .hud-menu-range {
         display: none;
     }
+
+    #hud_menu_root .hud-menu-meter.is-main .hud-menu-meter-value {
+        font-size: 16px;
+    }
 }
 
 #hud_menu_root .hud-menu-card-head {
@@ -463,6 +467,72 @@
     height: 100%;
     border-radius: inherit;
     transition: width 0.25s ease;
+}
+
+/* ---------- Subject cards ---------- */
+
+#hud_menu_root .hud-menu-subject-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#hud_menu_root .hud-menu-meter {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-meter-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 1.2;
+}
+
+#hud_menu_root .hud-menu-meter-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0.78;
+}
+
+#hud_menu_root .hud-menu-meter-value {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    opacity: 0.72;
+}
+
+#hud_menu_root .hud-menu-meter.is-main .hud-menu-meter-label {
+    font-size: 13px;
+    font-weight: 600;
+    opacity: 0.95;
+}
+
+#hud_menu_root .hud-menu-meter.is-main .hud-menu-meter-value {
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.1;
+    opacity: 1;
+}
+
+#hud_menu_root .hud-menu-meter.is-main .hud-menu-bar {
+    margin-top: 2px;
+}
+
+#hud_menu_root .hud-menu-bar-thin {
+    height: 7px;
+}
+
+#hud_menu_root .hud-menu-subject-empty-text {
+    font-size: 13px;
+    line-height: 1.4;
+    opacity: 0.7;
 }
 
 #hud_menu_root .hud-menu-text {
@@ -739,6 +809,84 @@
     grid-template-columns: 1fr 1fr;
     gap: 10px;
     margin-bottom: 12px;
+}
+
+/* ---------- Subject tracker form ---------- */
+
+#hud_menu_root .hud-menu-meter-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#hud_menu_root .hud-menu-meter-list:empty {
+    display: none;
+}
+
+#hud_menu_root .hud-menu-meter-edit {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+}
+
+#hud_menu_root .hud-menu-meter-edit-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#hud_menu_root .hud-menu-meter-edit-head input[type='text'] {
+    flex: 1;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-meter-remove {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    opacity: 0.7;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#hud_menu_root .hud-menu-meter-remove:active {
+    background: var(--hud-danger-soft);
+    color: var(--hud-danger);
+    opacity: 1;
+}
+
+#hud_menu_root .hud-menu-meter-edit-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 8px;
+    align-items: end;
+}
+
+#hud_menu_root .hud-menu-meter-edit-grid label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0.9;
+}
+
+#hud_menu_root .hud-menu-meter-edit-grid input[type='color'] {
+    width: 44px;
+    height: 42px;
 }
 
 #hud_menu_root .hud-menu-row {
@@ -1054,6 +1202,18 @@
 }
 
 #hud_menu_root .hud-menu-sheet-scroll #hud_menu_tr_number_opts .hud-menu-grid-2 {
+    margin-bottom: 0;
+}
+
+#hud_menu_root .hud-menu-sheet-scroll #hud_menu_tr_subject_opts,
+#hud_menu_root .hud-menu-sheet-scroll #hud_menu_tr_fixed_opts,
+#hud_menu_root .hud-menu-sheet-scroll #hud_menu_tr_dynamic_opts {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+#hud_menu_root .hud-menu-sheet-scroll #hud_menu_tr_subject_opts .hud-menu-grid-2 {
     margin-bottom: 0;
 }
 

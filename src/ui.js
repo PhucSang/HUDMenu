@@ -1,4 +1,14 @@
-import { MAX_EMOJI_LENGTH, MAX_LABEL_LENGTH, MAX_TAB_NAME_LENGTH, MODULE_NAME } from './config.js';
+import {
+    DEFAULT_KEEP_REPLIES,
+    MAX_BARS,
+    MAX_EMOJI_LENGTH,
+    MAX_KEEP_REPLIES,
+    MAX_LABEL_LENGTH,
+    MAX_SUBJECTS,
+    MAX_TAB_NAME_LENGTH,
+    METER_COLORS,
+    MODULE_NAME,
+} from './config.js';
 import {
     createTab,
     createTracker,
@@ -13,6 +23,7 @@ import {
 } from './store.js';
 import { deleteIconFile, prepareIconFile, uploadIconFile } from './icons.js';
 import { GRID_COLUMNS, GRID_ROW_HEIGHT, MAX_CARD_ROWS, canPlace, resolveLayout, sanitizeRect } from './layout.js';
+import { cardBaseId, cleanSubjectName, subjectCardId, subjectNameKey } from './subjects.js';
 
 const EMPTY_SNAPSHOT = { values: {}, warnings: {}, lastReplyStatus: 'no_reply' };
 
@@ -34,6 +45,14 @@ function formatValueWithUnit(value, unit) {
 }
 
 function trackerSummary(tracker) {
+    if (tracker.type === 'subject') {
+        const cfg = tracker.subject ?? {};
+        const bars = 1 + (cfg.meters?.length ?? 0);
+        const who = cfg.source === 'fixed'
+            ? `${cfg.names?.length ?? 0} fixed subject${cfg.names?.length === 1 ? '' : 's'}`
+            : 'subjects from story';
+        return `Subjects · ${bars} bar${bars === 1 ? '' : 's'} · ${who} · ${tracker.key}`;
+    }
     if (tracker.type === 'number') {
         return `Number · ${tracker.display === 'bar' ? 'Progress bar' : 'Value'} · ${tracker.key}`;
     }
@@ -188,23 +207,107 @@ export function createHudUI(root, options = {}) {
         card.append(valueEl);
 
         if (warning && snapshot.lastReplyStatus !== 'no_reply') {
-            const warnEl = make('div', 'hud-menu-card-warn');
-            warnEl.append(makeIcon('fa-solid fa-triangle-exclamation'));
-            let text;
-            if (warning === 'invalid') {
-                text = hasValue ? 'Invalid value in last reply — showing previous value' : 'Invalid value in last reply';
-            } else {
-                text = hasValue ? 'Not updated in last reply — showing previous value' : 'Not updated in last reply';
-            }
-            warnEl.append(document.createTextNode(text));
-            card.append(warnEl);
+            card.append(buildWarningElement(warning, hasValue));
         }
 
+        appendResizeGrip(card);
+
+        return card;
+    }
+
+    function buildWarningElement(warning, hasValue) {
+        const warnEl = make('div', 'hud-menu-card-warn');
+        warnEl.append(makeIcon('fa-solid fa-triangle-exclamation'));
+        let text;
+        if (warning === 'invalid') {
+            text = hasValue ? 'Invalid value in last reply — showing previous value' : 'Invalid value in last reply';
+        } else {
+            text = hasValue ? 'Not updated in last reply — showing previous value' : 'Not updated in last reply';
+        }
+        warnEl.append(document.createTextNode(text));
+        return warnEl;
+    }
+
+    function appendResizeGrip(card) {
         const resizeGrip = make('div', 'hud-menu-resize');
         resizeGrip.dataset.resize = '1';
         resizeGrip.setAttribute('aria-hidden', 'true');
         card.append(resizeGrip);
+    }
 
+    function buildMeterRow(meter, value, isMain) {
+        const block = make('div', `hud-menu-meter${isMain ? ' is-main' : ''}`);
+        const head = make('div', 'hud-menu-meter-head');
+        const hasValue = typeof value === 'number' && Number.isFinite(value);
+        head.append(
+            make('span', 'hud-menu-meter-label', meter.label),
+            make(
+                'span',
+                `hud-menu-meter-value${hasValue ? '' : ' hud-menu-placeholder'}`,
+                hasValue ? `${formatNumber(value)} / ${formatNumber(meter.max)}` : `— / ${formatNumber(meter.max)}`,
+            ),
+        );
+
+        const span = meter.max - meter.min;
+        const percent = hasValue && span > 0 ? clamp(((value - meter.min) / span) * 100, 0, 100) : 0;
+        const bar = make('div', `hud-menu-bar${isMain ? '' : ' hud-menu-bar-thin'}`);
+        const fill = make('div', 'hud-menu-bar-fill');
+        fill.style.width = `${percent}%`;
+        fill.style.background = meter.color;
+        bar.append(fill);
+
+        block.append(head, bar);
+        return block;
+    }
+
+    function buildSubjectCard(item) {
+        const { tracker, subject } = item;
+        const card = make('article', 'hud-menu-card hud-menu-subject-card');
+        card.dataset.trackerId = item.id;
+        card.dataset.subjectKey = subject.key;
+
+        const head = make('div', 'hud-menu-card-head');
+        const icon = make('div', 'hud-menu-card-icon');
+        appendIcon(icon, tracker, 'fa-solid fa-user');
+        head.append(icon, make('div', 'hud-menu-card-label', subject.name));
+        card.append(head);
+
+        const cfg = tracker.subject ?? {};
+        const main = cfg.main ?? { key: 'value', label: 'Value', min: 0, max: 100, color: METER_COLORS[0] };
+        const values = subject.values ?? {};
+
+        const bars = make('div', 'hud-menu-card-value hud-menu-subject-bars');
+        bars.append(buildMeterRow(main, values[main.key], true));
+        for (const meter of cfg.meters ?? []) {
+            bars.append(buildMeterRow(meter, values[meter.key], false));
+        }
+        card.append(bars);
+
+        const warning = snapshot.warnings?.[tracker.key];
+        if (item.showWarning && warning && snapshot.lastReplyStatus !== 'no_reply') {
+            card.append(buildWarningElement(warning, Boolean(item.hasValue)));
+        }
+        appendResizeGrip(card);
+        return card;
+    }
+
+    function buildSubjectEmptyCard(tracker) {
+        const card = make('article', 'hud-menu-card hud-menu-subject-empty-card');
+        card.dataset.trackerId = `${tracker.id}::__empty`;
+
+        const head = make('div', 'hud-menu-card-head');
+        const icon = make('div', 'hud-menu-card-icon');
+        appendIcon(icon, tracker, 'fa-solid fa-users');
+        head.append(icon, make('div', 'hud-menu-card-label', tracker.label));
+        card.append(head);
+
+        card.append(make('div', 'hud-menu-subject-empty-text', 'No subjects yet. They appear here as soon as the AI reports them.'));
+
+        const warning = snapshot.warnings?.[tracker.key];
+        if (warning && snapshot.lastReplyStatus !== 'no_reply') {
+            card.append(buildWarningElement(warning, false));
+        }
+        appendResizeGrip(card);
         return card;
     }
 
@@ -284,12 +387,51 @@ export function createHudUI(root, options = {}) {
 
     function saveTabLayout(tab, placements) {
         const layout = {};
-        for (const item of tab.items) {
-            const rect = placements[item.id] ? sanitizeRect(placements[item.id]) : null;
-            if (rect) layout[item.id] = rect;
+        const trackerIds = new Set(tab.items.map(item => item.id));
+        for (const [cardId, rect] of Object.entries(placements)) {
+            if (!trackerIds.has(cardBaseId(cardId))) continue;
+            const clean = sanitizeRect(rect);
+            if (clean) layout[cardId] = clean;
         }
         tab.layout = layout;
         saveSettings();
+    }
+
+    /**
+     * Expands the enabled trackers of a tab into the cards that are actually rendered.
+     * A subject tracker yields one card per subject (or one placeholder card when empty).
+     */
+    function buildRenderItems(tab) {
+        const items = [];
+        for (const tracker of tab.items) {
+            if (!tracker.enabled) continue;
+            if (tracker.type === 'subject') {
+                const state = snapshot.values?.[tracker.key];
+                const subjects = Array.isArray(state?.subjects) ? state.subjects : [];
+                if (subjects.length === 0) {
+                    items.push({ id: `${tracker.id}::__empty`, kind: 'subject-empty', type: 'subject-empty', tracker });
+                    continue;
+                }
+                const hasValue = subjects.some(subject =>
+                    Object.values(subject.values ?? {}).some(value => typeof value === 'number' && Number.isFinite(value)),
+                );
+                subjects.forEach((subject, index) => {
+                    items.push({
+                        id: subjectCardId(tracker.id, subject.key),
+                        kind: 'subject',
+                        type: 'subject',
+                        tracker,
+                        subject,
+                        meterCount: tracker.subject?.meters?.length ?? 0,
+                        showWarning: index === 0,
+                        hasValue,
+                    });
+                });
+            } else {
+                items.push({ id: tracker.id, kind: 'tracker', type: tracker.type, display: tracker.display, tracker });
+            }
+        }
+        return items;
     }
 
     function renderCards() {
@@ -311,8 +453,8 @@ export function createHudUI(root, options = {}) {
 
         const tab = getActiveTab();
         if (!tab) return;
-        const items = tab.items.filter(item => item.enabled);
-        if (items.length === 0) {
+        const renderItems = buildRenderItems(tab);
+        if (renderItems.length === 0) {
             container.append(renderEmpty(
                 'No trackers in this tab',
                 'Open Settings to add a tracker to this tab.',
@@ -325,10 +467,14 @@ export function createHudUI(root, options = {}) {
             return;
         }
 
-        const placements = resolveLayout(tab.items, tab.layout);
-        for (const tracker of items) {
-            const card = buildCard(tracker);
-            const rect = placements[tracker.id];
+        const placements = resolveLayout(renderItems, tab.layout);
+        for (const item of renderItems) {
+            let card;
+            if (item.kind === 'subject') card = buildSubjectCard(item);
+            else if (item.kind === 'subject-empty') card = buildSubjectEmptyCard(item.tracker);
+            else card = buildCard(item.tracker);
+
+            const rect = placements[item.id];
             if (rect) applyCardRect(card, rect);
             container.append(card);
         }
@@ -409,7 +555,7 @@ export function createHudUI(root, options = {}) {
         const startRect = readCardRect(card);
         if (!tab || !trackerId || !startRect) return;
 
-        const placements = resolveLayout(tab.items, tab.layout);
+        const placements = resolveLayout(buildRenderItems(tab), tab.layout);
         const others = Object.entries(placements)
             .filter(([id]) => id !== trackerId)
             .map(([, rect]) => rect);
@@ -490,7 +636,7 @@ export function createHudUI(root, options = {}) {
             return;
         }
 
-        const placements = { ...resolveLayout(tab.items, tab.layout) };
+        const placements = { ...resolveLayout(buildRenderItems(tab), tab.layout) };
         placements[drag.trackerId] = drag.rect;
         saveTabLayout(tab, placements);
         renderCards();
@@ -762,15 +908,111 @@ export function createHudUI(root, options = {}) {
     function updateSheetVisibility() {
         const type = getSelectedSeg('hud_menu_tr_type');
         const display = getSelectedSeg('hud_menu_tr_display');
+        const source = getSelectedSeg('hud_menu_tr_subject_source') || 'dynamic';
+        const isSubject = type === 'subject';
         setHidden(byId('hud_menu_tr_number_opts'), type !== 'number');
         setHidden(byId('hud_menu_tr_bar_opts'), !(type === 'number' && display === 'bar'));
+        setHidden(byId('hud_menu_tr_subject_opts'), !isSubject);
+        setHidden(byId('hud_menu_tr_fixed_opts'), !isSubject || source !== 'fixed');
+        setHidden(byId('hud_menu_tr_dynamic_opts'), !isSubject || source !== 'dynamic');
 
         const hints = {
             number: 'A single numeric value.',
             text: 'A short piece of text.',
             prose: 'A longer paragraph of text, e.g. inner thoughts.',
+            subject: 'Progress bars for each subject, e.g. a character and their stats.',
         };
         byId('hud_menu_tr_type_hint').textContent = hints[type] ?? '';
+    }
+
+    function makeMeterNumberInput(className, value, label) {
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.step = 'any';
+        input.inputMode = 'decimal';
+        input.className = className;
+        input.value = String(value);
+        input.setAttribute('aria-label', label);
+        return input;
+    }
+
+    function makeMeterField(labelText, input) {
+        const label = document.createElement('label');
+        label.append(make('span', '', labelText), input);
+        return label;
+    }
+
+    function createMeterRow(meter = {}, colorIndex = 0) {
+        const row = make('div', 'hud-menu-meter-edit');
+        if (meter.key) row.dataset.key = meter.key;
+
+        const head = make('div', 'hud-menu-meter-edit-head');
+        const labelInput = document.createElement('input');
+        labelInput.type = 'text';
+        labelInput.maxLength = MAX_LABEL_LENGTH;
+        labelInput.autocomplete = 'off';
+        labelInput.placeholder = 'Bar name, e.g. Spark';
+        labelInput.className = 'hud-menu-meter-label-input';
+        labelInput.value = meter.label ?? '';
+        labelInput.setAttribute('aria-label', 'Bar name');
+
+        const removeBtn = make('button', 'hud-menu-meter-remove interactable');
+        removeBtn.type = 'button';
+        removeBtn.title = 'Remove bar';
+        removeBtn.setAttribute('aria-label', 'Remove bar');
+        removeBtn.append(makeIcon('fa-solid fa-trash'));
+        head.append(labelInput, removeBtn);
+
+        const grid = make('div', 'hud-menu-meter-edit-grid');
+        const minInput = makeMeterNumberInput('hud-menu-meter-min', meter.min ?? 0, 'Min');
+        const maxInput = makeMeterNumberInput('hud-menu-meter-max', meter.max ?? 10, 'Max');
+        const colorInput = document.createElement('input');
+        colorInput.type = 'color';
+        colorInput.className = 'hud-menu-meter-color';
+        colorInput.value = meter.color ?? METER_COLORS[colorIndex % METER_COLORS.length];
+        colorInput.setAttribute('aria-label', 'Bar color');
+
+        grid.append(
+            makeMeterField('Min', minInput),
+            makeMeterField('Max', maxInput),
+            makeMeterField('Color', colorInput),
+        );
+        row.append(head, grid);
+        return row;
+    }
+
+    function renderMeterRows(meters) {
+        const list = byId('hud_menu_tr_meters');
+        if (!list) return;
+        list.replaceChildren();
+        (Array.isArray(meters) ? meters : []).forEach((meter, index) => {
+            list.append(createMeterRow(meter, index + 1));
+        });
+    }
+
+    function readMeterRows() {
+        const list = byId('hud_menu_tr_meters');
+        const rows = [...(list?.querySelectorAll('.hud-menu-meter-edit') ?? [])];
+        const meters = [];
+        for (const [index, row] of rows.entries()) {
+            const label = row.querySelector('.hud-menu-meter-label-input')?.value.trim() ?? '';
+            if (!label) return { error: `Bar ${index + 1}: name is required.` };
+
+            const minRaw = row.querySelector('.hud-menu-meter-min')?.value.trim() ?? '';
+            const maxRaw = row.querySelector('.hud-menu-meter-max')?.value.trim() ?? '';
+            const min = minRaw === '' ? NaN : Number(minRaw);
+            const max = maxRaw === '' ? NaN : Number(maxRaw);
+            if (!Number.isFinite(min) || !Number.isFinite(max)) {
+                return { error: `"${label}": Min and Max must be numbers.` };
+            }
+            if (max <= min) return { error: `"${label}": Max must be greater than Min.` };
+
+            const color = row.querySelector('.hud-menu-meter-color')?.value ?? METER_COLORS[(index + 1) % METER_COLORS.length];
+            const meter = { label: label.slice(0, MAX_LABEL_LENGTH), min, max, color };
+            if (row.dataset.key) meter.key = row.dataset.key;
+            meters.push(meter);
+        }
+        return { meters };
     }
 
     function updateIconPreview() {
@@ -829,6 +1071,7 @@ export function createHudUI(root, options = {}) {
             draftId: tracker?.id ?? uid('tr'),
             keyDirty: Boolean(tracker),
             originalIconPath: tracker?.iconPath ?? '',
+            subjectMainKey: tracker?.subject?.main?.key ?? '',
             icon: {
                 emoji: tracker?.emoji ?? '',
                 iconPath: tracker?.iconPath ?? '',
@@ -848,6 +1091,17 @@ export function createHudUI(root, options = {}) {
         byId('hud_menu_tr_key').value = tracker?.key ?? '';
         byId('hud_menu_tr_key').placeholder = 'auto';
         byId('hud_menu_tr_file').value = '';
+
+        const subjectCfg = tracker?.subject ?? {};
+        const main = subjectCfg.main ?? {};
+        byId('hud_menu_tr_main_label').value = main.label ?? 'Value';
+        byId('hud_menu_tr_main_min').value = String(main.min ?? 0);
+        byId('hud_menu_tr_main_max').value = String(main.max ?? 100);
+        byId('hud_menu_tr_main_color').value = main.color ?? METER_COLORS[0];
+        renderMeterRows(subjectCfg.meters ?? []);
+        setSelectedSeg('hud_menu_tr_subject_source', subjectCfg.source === 'fixed' ? 'fixed' : 'dynamic');
+        byId('hud_menu_tr_subject_names').value = Array.isArray(subjectCfg.names) ? subjectCfg.names.join(', ') : '';
+        byId('hud_menu_tr_keep_replies').value = String(subjectCfg.keepReplies ?? DEFAULT_KEEP_REPLIES);
 
         setSelectedSeg('hud_menu_tr_type', tracker?.type ?? 'number');
         setSelectedSeg('hud_menu_tr_display', tracker?.display === 'bar' ? 'bar' : 'value');
@@ -932,6 +1186,76 @@ export function createHudUI(root, options = {}) {
             }
         }
 
+        let subjectData;
+        if (type === 'subject') {
+            const mainLabel = byId('hud_menu_tr_main_label').value.trim();
+            const mainMinRaw = byId('hud_menu_tr_main_min').value.trim();
+            const mainMaxRaw = byId('hud_menu_tr_main_max').value.trim();
+            if (!mainLabel) {
+                setSheetError('Main bar label is required.');
+                return;
+            }
+            const mainMin = mainMinRaw === '' ? NaN : Number(mainMinRaw);
+            const mainMax = mainMaxRaw === '' ? NaN : Number(mainMaxRaw);
+            if (!Number.isFinite(mainMin) || !Number.isFinite(mainMax)) {
+                setSheetError('Main bar Min and Max must be numbers.');
+                return;
+            }
+            if (mainMax <= mainMin) {
+                setSheetError('Main bar Max must be greater than Min.');
+                return;
+            }
+
+            const metersResult = readMeterRows();
+            if (metersResult.error) {
+                setSheetError(metersResult.error);
+                return;
+            }
+
+            const source = getSelectedSeg('hud_menu_tr_subject_source') === 'fixed' ? 'fixed' : 'dynamic';
+            const names = [];
+            if (source === 'fixed') {
+                const seen = new Set();
+                for (const part of byId('hud_menu_tr_subject_names').value.split(/[,\n]/)) {
+                    const cleaned = cleanSubjectName(part);
+                    const nameKey = subjectNameKey(cleaned);
+                    if (!cleaned || !nameKey || seen.has(nameKey)) continue;
+                    seen.add(nameKey);
+                    names.push(cleaned);
+                    if (names.length >= MAX_SUBJECTS) break;
+                }
+                if (names.length === 0) {
+                    setSheetError('Add at least one subject name, or switch to "From story".');
+                    return;
+                }
+            }
+
+            let keepReplies = DEFAULT_KEEP_REPLIES;
+            if (source === 'dynamic') {
+                const keepRaw = byId('hud_menu_tr_keep_replies').value.trim();
+                const keep = keepRaw === '' ? NaN : Number(keepRaw);
+                if (!Number.isFinite(keep) || keep < 1) {
+                    setSheetError('Keep for must be a whole number of 1 or more.');
+                    return;
+                }
+                keepReplies = Math.min(MAX_KEEP_REPLIES, Math.max(1, Math.round(keep)));
+            }
+
+            subjectData = {
+                source,
+                names,
+                keepReplies,
+                main: {
+                    key: currentSheet.subjectMainKey || undefined,
+                    label: mainLabel.slice(0, MAX_LABEL_LENGTH),
+                    min: mainMin,
+                    max: mainMax,
+                    color: byId('hud_menu_tr_main_color').value,
+                },
+                meters: metersResult.meters,
+            };
+        }
+
         let iconPath = currentSheet.icon.iconPath;
         if (currentSheet.icon.pendingBase64) {
             setSheetBusy(true);
@@ -961,6 +1285,7 @@ export function createHudUI(root, options = {}) {
             color,
             emoji,
             iconPath,
+            subject: subjectData,
         };
 
         const existing = currentSheet.trackerId ? findTracker(settings, currentSheet.trackerId) : null;
@@ -1181,6 +1506,32 @@ export function createHudUI(root, options = {}) {
             if (!button || !sheet) return;
             setSelectedSeg('hud_menu_tr_display', button.dataset.value);
             updateSheetVisibility();
+        });
+        on('hud_menu_tr_subject_source', 'click', (event) => {
+            const button = event.target.closest('.hud-menu-seg-btn');
+            if (!button || !sheet) return;
+            setSelectedSeg('hud_menu_tr_subject_source', button.dataset.value);
+            updateSheetVisibility();
+        });
+        on('hud_menu_tr_add_meter', 'click', () => {
+            if (!sheet) return;
+            const list = byId('hud_menu_tr_meters');
+            if (!list) return;
+            const count = list.querySelectorAll('.hud-menu-meter-edit').length;
+            if (count >= MAX_BARS) {
+                setSheetError(`A subject tracker can have at most ${MAX_BARS} extra bars.`);
+                return;
+            }
+            setSheetError('');
+            list.append(createMeterRow({}, count + 1));
+            const labels = list.querySelectorAll('.hud-menu-meter-label-input');
+            labels[labels.length - 1]?.focus();
+        });
+        on('hud_menu_tr_meters', 'click', (event) => {
+            const button = event.target.closest('.hud-menu-meter-remove');
+            if (!button) return;
+            const row = button.closest('.hud-menu-meter-edit');
+            if (row) row.remove();
         });
 
         on('hud_menu_tr_name', 'input', (event) => {

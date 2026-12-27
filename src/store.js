@@ -1,17 +1,24 @@
 import { sanitizeRect } from './layout.js';
+import { cardBaseId, cleanSubjectName, subjectNameKey } from './subjects.js';
 import {
     DEFAULT_BAR_COLOR,
     DEFAULT_BAR_MAX,
     DEFAULT_BAR_MIN,
+    DEFAULT_KEEP_REPLIES,
     DEFAULT_SETTINGS,
     DISPLAY_MODES,
+    MAX_BARS,
     MAX_EMOJI_LENGTH,
     MAX_KEY_LENGTH,
+    MAX_KEEP_REPLIES,
     MAX_LABEL_LENGTH,
     MAX_PROMPT_LENGTH,
+    MAX_SUBJECTS,
     MAX_TAB_NAME_LENGTH,
     MAX_UNIT_LENGTH,
+    METER_COLORS,
     MODULE_NAME,
+    SUBJECT_SOURCES,
     TRACKER_TYPES,
 } from './config.js';
 
@@ -88,6 +95,81 @@ function toFiniteNumber(value, fallback) {
     return Number.isFinite(num) ? num : fallback;
 }
 
+function normalizeSubjectMeter(raw, usedKeys, defaults) {
+    const data = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const label = typeof data.label === 'string' && data.label.trim()
+        ? data.label.trim().slice(0, MAX_LABEL_LENGTH)
+        : defaults.label;
+
+    let key = isValidKey(data.key) ? data.key : slugify(label);
+    key = makeUniqueKey(key, usedKeys);
+    usedKeys.add(key);
+
+    const min = toFiniteNumber(data.min, defaults.min);
+    let max = toFiniteNumber(data.max, defaults.max);
+    if (max <= min) max = min + 100;
+
+    return {
+        key,
+        label,
+        min,
+        max,
+        color: COLOR_PATTERN.test(data.color) ? data.color : defaults.color,
+    };
+}
+
+/**
+ * Normalizes the subject-progress configuration of a tracker.
+ * @param {any} raw
+ */
+export function normalizeSubjectConfig(raw) {
+    const data = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+
+    const names = [];
+    const seenNames = new Set();
+    for (const rawName of Array.isArray(data.names) ? data.names : []) {
+        const name = cleanSubjectName(rawName);
+        if (!name) continue;
+        const nameKey = subjectNameKey(name);
+        if (!nameKey || seenNames.has(nameKey)) continue;
+        seenNames.add(nameKey);
+        names.push(name);
+        if (names.length >= MAX_SUBJECTS) break;
+    }
+
+    const source = SUBJECT_SOURCES.includes(data.source) && data.source === 'fixed' && names.length > 0
+        ? 'fixed'
+        : 'dynamic';
+
+    const keepReplies = Math.min(
+        Math.max(Math.round(toFiniteNumber(data.keepReplies, DEFAULT_KEEP_REPLIES)), 1),
+        MAX_KEEP_REPLIES,
+    );
+
+    const usedKeys = new Set();
+    const main = normalizeSubjectMeter(data.main, usedKeys, {
+        label: 'Value',
+        min: DEFAULT_BAR_MIN,
+        max: DEFAULT_BAR_MAX,
+        color: METER_COLORS[0],
+    });
+
+    const meters = [];
+    for (const rawMeter of Array.isArray(data.meters) ? data.meters : []) {
+        if (!rawMeter || typeof rawMeter !== 'object' || Array.isArray(rawMeter)) continue;
+        if (typeof rawMeter.label !== 'string' || !rawMeter.label.trim()) continue;
+        meters.push(normalizeSubjectMeter(rawMeter, usedKeys, {
+            label: 'Bar',
+            min: 0,
+            max: 10,
+            color: METER_COLORS[(meters.length + 1) % METER_COLORS.length],
+        }));
+        if (meters.length >= MAX_BARS) break;
+    }
+
+    return { source, names, keepReplies, main, meters };
+}
+
 /**
  * Normalizes one tracker object in place and returns it.
  * @param {object} raw
@@ -129,6 +211,7 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
         emoji: typeof raw.emoji === 'string' ? raw.emoji.slice(0, MAX_EMOJI_LENGTH) : '',
         iconPath: typeof raw.iconPath === 'string' ? raw.iconPath : '',
         enabled: raw.enabled !== false,
+        subject: normalizeSubjectConfig(raw.subject),
     };
 }
 
@@ -179,11 +262,15 @@ export function normalizeSettings(raw) {
             tab.items.push(normalizeTracker(rawItem, usedTrackerIds, usedKeys));
         }
 
-        const rawLayout = rawTab.layout && typeof rawTab.layout === 'object' ? rawTab.layout : {};
+        const rawLayout = rawTab.layout && typeof rawTab.layout === 'object' && !Array.isArray(rawTab.layout)
+            ? rawTab.layout
+            : {};
+        const trackerIds = new Set(tab.items.map(item => item.id));
         tab.layout = {};
-        for (const tracker of tab.items) {
-            const rect = sanitizeRect(rawLayout[tracker.id]);
-            if (rect) tab.layout[tracker.id] = rect;
+        for (const [cardId, rawRect] of Object.entries(rawLayout)) {
+            if (!trackerIds.has(cardBaseId(cardId))) continue;
+            const rect = sanitizeRect(rawRect);
+            if (rect) tab.layout[cardId] = rect;
         }
 
         raw.tabs.push(tab);

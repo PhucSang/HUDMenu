@@ -4,6 +4,7 @@ A mobile-first UI extension for [SillyTavern](https://github.com/SillyTavern/Sil
 
 - **Read-only main page** — cards only, so accidental taps can't change anything. Editing happens in a separate Settings page, and card arrangement only changes in an explicit *Customize layout* mode.
 - **You define the trackers** — tabs and trackers are global (shared by every chat and character), each with a name, a prompt, a data type, and optional unit/icon.
+- **Progress bars per subject** — a *Subjects* tracker draws the same bars (e.g. Bond, Spark, Grudge) for every character, with a fixed list of names or subjects the AI discovers from the story.
 - **Hidden JSON contract** — every AI reply ends with an invisible fenced JSON block that SillyTavern never shows in chat. The HUD parses it and updates the cards.
 
 ## Install
@@ -32,12 +33,32 @@ A **tab** has a name and an optional emoji. A **tracker** has:
 | --- | --- |
 | Name | Also used to suggest the JSON key (editable under *Advanced*) |
 | Prompt | What to track; `{{char}}` and `{{user}}` macros work |
-| Data type | `number`, `text` (short string) or `prose` (multi-line) |
+| Data type | `number`, `text` (short string), `prose` (multi-line) or `subject` (progress bars per subject) |
 | Display | For numbers: plain `value`, or `bar` with min / max / color |
 | Unit | Optional, shown next to the value (e.g. `%`) |
 | Icon | Emoji, or an uploaded image — resized to ≤128 px and stored as a file in your SillyTavern user files |
 
 Enable switches decide which trackers are actually sent to the AI; disabled ones stay configured but are excluded from the prompt and hidden from the HUD.
+
+### Subject trackers (progress per subject)
+
+A **Subjects** tracker follows the same bars for many subjects — characters, factions, places — e.g. a *Bond Level* tracker where every character has a **Bond** bar plus **Spark** and **Grudge** bars:
+
+- **Main bar**: label, min, max, color.
+- **Extra bars**: any number of additional bars (label, min, max, color) drawn under the main bar.
+- **Subjects**:
+  - *Fixed names*: type the list (e.g. `Max, Laura, Sam`). Only those subjects are tracked and they are always listed, in that order, even before the AI reports them (bars show `—`).
+  - *From story*: no list needed — the AI adds subjects as they appear in the story. A subject stays visible until it has been missing from **Keep for** (default 3) AI replies in a row, then it drops out; if it shows up again it comes back. Each reply's subjects show the values from the newest reply that mentioned them.
+
+Every subject gets its own card, so you can put Max and Laura side by side or resize them in *Customize layout*; their positions are remembered per subject. Trackers are still configured by a single **Prompt** field: write the tracking rules there, e.g. *"Spark rises when X happens. When Spark reaches 10, reset Spark to 0 and add 1 to Bond. When Grudge reaches 10, reset Grudge to 0 and subtract 1 from Bond."* The HUD only displays the numbers the AI reports and clamps bar widths to min/max.
+
+The AI appends subject data as a nested object:
+
+````
+```hud-menu
+{"bond_level": {"Max": {"bond": 5, "spark": 3, "grudge": 0}, "Laura": {"bond": 2, "spark": 10, "grudge": 0}}}
+```
+````
 
 ### Customizing the layout
 

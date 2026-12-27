@@ -14,6 +14,12 @@ export const GRID_ROW_HEIGHT = 96;
 
 /** Default span of a card, full width so unconfigured tabs keep the one-per-row look. */
 export function defaultSpan(tracker) {
+    if (tracker?.type === 'subject') {
+        // Subject cards start half width and grow taller when extra bars need room.
+        const extra = Math.max(0, (Number(tracker.meterCount) || 0) - 2);
+        return { w: 3, h: 2 + Math.ceil(extra / 2) };
+    }
+    if (tracker?.type === 'subject-empty') return { w: GRID_COLUMNS, h: 1 };
     if (tracker?.type === 'number' && tracker.display === 'bar') return { w: GRID_COLUMNS, h: 2 };
     if (tracker?.type === 'prose') return { w: GRID_COLUMNS, h: 3 };
     return { w: GRID_COLUMNS, h: 1 };

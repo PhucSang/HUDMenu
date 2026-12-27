@@ -12,7 +12,19 @@ function formatBound(value) {
     return Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100);
 }
 
+function barsOf(tracker) {
+    const cfg = tracker?.subject ?? {};
+    const main = cfg.main && typeof cfg.main === 'object' ? cfg.main : null;
+    const bars = [];
+    if (main) bars.push(main);
+    for (const meter of Array.isArray(cfg.meters) ? cfg.meters : []) {
+        if (meter && typeof meter === 'object') bars.push(meter);
+    }
+    return bars;
+}
+
 function describeKind(tracker) {
+    if (tracker.type === 'subject') return 'subject progress';
     if (tracker.type === 'number') {
         const parts = ['number'];
         if (tracker.display === 'bar') {
@@ -24,6 +36,35 @@ function describeKind(tracker) {
     }
     if (tracker.type === 'prose') return 'prose text';
     return 'short text';
+}
+
+function skeletonValue(tracker) {
+    if (tracker.type === 'subject') {
+        const bars = barsOf(tracker);
+        const sample = {};
+        for (const bar of bars) sample[bar.key] = 0;
+        const cfg = tracker.subject ?? {};
+        const sampleName = cfg.source === 'fixed' && Array.isArray(cfg.names) && cfg.names[0]
+            ? oneLine(cfg.names[0])
+            : 'Name';
+        return { [sampleName]: sample };
+    }
+    return tracker.type === 'number' ? 0 : '';
+}
+
+function describeSubjects(tracker) {
+    const cfg = tracker.subject ?? {};
+    const bars = barsOf(tracker);
+    const barList = bars
+        .map(bar => `"${bar.key}" (${oneLine(bar.label) || bar.key}, ${formatBound(bar.min)} to ${formatBound(bar.max)})`)
+        .join(', ');
+    const lines = [`  - Bars of "${tracker.key}": ${barList}.`];
+    if (cfg.source === 'fixed' && Array.isArray(cfg.names) && cfg.names.length > 0) {
+        lines.push(`  - Subjects of "${tracker.key}": ${cfg.names.map(oneLine).join(', ')}. Use exactly these names as keys and include each one in every block.`);
+    } else {
+        lines.push(`  - Subjects of "${tracker.key}": use one key per subject the story currently involves (names as written in the story). Add new subjects when they appear, keep the ones still relevant, and leave out subjects that are no longer part of the scene.`);
+    }
+    return lines;
 }
 
 /**
@@ -38,7 +79,7 @@ export function buildHudPrompt(trackers) {
 
     const skeleton = {};
     for (const tracker of enabled) {
-        skeleton[tracker.key] = tracker.type === 'number' ? 0 : '';
+        skeleton[tracker.key] = skeletonValue(tracker);
     }
 
     const lines = [];
@@ -53,6 +94,7 @@ export function buildHudPrompt(trackers) {
     lines.push('Rules:');
     lines.push('- Include every key listed below in every block, using the same key names.');
     lines.push('- "number" keys: a plain JSON number (no quotes). "text" keys: a short string. "prose" keys: a longer string (use \\n for line breaks).');
+    lines.push('- "subject" keys: an object whose keys are subject names; each subject value is an object of plain JSON numbers using the bars listed for that tracker.');
     lines.push('- Keep the JSON valid: double quotes, no comments, no trailing commas.');
     lines.push('- Put nothing after the closing fence. Never mention the HUD, the JSON block, or these rules in the story, and do not mention the values as a list.');
     lines.push('');
@@ -62,6 +104,7 @@ export function buildHudPrompt(trackers) {
         const label = oneLine(tracker.label) || tracker.key;
         const prompt = oneLine(tracker.prompt) || label;
         lines.push(`- "${tracker.key}" | ${label} (${describeKind(tracker)}): ${prompt}`);
+        if (tracker.type === 'subject') lines.push(...describeSubjects(tracker));
     }
 
     return lines.join('\n');

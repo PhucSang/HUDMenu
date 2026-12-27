@@ -107,6 +107,7 @@
                     <button type="button" class="hud-menu-seg-btn interactable" data-value="number">Number</button>
                     <button type="button" class="hud-menu-seg-btn interactable" data-value="text">Text</button>
                     <button type="button" class="hud-menu-seg-btn interactable" data-value="prose">Prose</button>
+                    <button type="button" class="hud-menu-seg-btn interactable" data-value="subject">Subjects</button>
                 </div>
                 <div id="hud_menu_tr_type_hint" class="hud-menu-hint"></div>
             </div>
@@ -147,6 +148,58 @@
                 <div class="hud-menu-field">
                     <label for="hud_menu_tr_unit">Unit (optional)</label>
                     <input id="hud_menu_tr_unit" type="text" maxlength="12" placeholder="e.g. %, kg">
+                </div>
+            </div>
+            <div id="hud_menu_tr_subject_opts" class="hud-menu-hidden">
+                <div class="hud-menu-field">
+                    <div class="hud-menu-label">Main bar</div>
+                    <div class="hud-menu-field">
+                        <label for="hud_menu_tr_main_label">Label</label>
+                        <input id="hud_menu_tr_main_label" type="text" maxlength="60" autocomplete="off" placeholder="e.g. Bond">
+                    </div>
+                    <div class="hud-menu-grid-2">
+                        <div class="hud-menu-field">
+                            <label for="hud_menu_tr_main_min">Min</label>
+                            <input id="hud_menu_tr_main_min" type="number" step="any" inputmode="decimal">
+                        </div>
+                        <div class="hud-menu-field">
+                            <label for="hud_menu_tr_main_max">Max</label>
+                            <input id="hud_menu_tr_main_max" type="number" step="any" inputmode="decimal">
+                        </div>
+                    </div>
+                    <div class="hud-menu-field">
+                        <label for="hud_menu_tr_main_color">Bar color</label>
+                        <input id="hud_menu_tr_main_color" type="color" value="#4caf6e">
+                    </div>
+                </div>
+                <div class="hud-menu-field">
+                    <div class="hud-menu-label">Extra bars</div>
+                    <div id="hud_menu_tr_meters" class="hud-menu-meter-list"></div>
+                    <button id="hud_menu_tr_add_meter" class="hud-menu-btn interactable" type="button">
+                        <i class="fa-solid fa-plus" aria-hidden="true"></i> Add bar
+                    </button>
+                    <div class="hud-menu-hint">Shown under the main bar for every subject.</div>
+                </div>
+                <div class="hud-menu-field">
+                    <div class="hud-menu-label">Subjects</div>
+                    <div id="hud_menu_tr_subject_source" class="hud-menu-seg" role="group" aria-label="Subject source">
+                        <button type="button" class="hud-menu-seg-btn interactable" data-value="fixed">Fixed names</button>
+                        <button type="button" class="hud-menu-seg-btn interactable" data-value="dynamic">From story</button>
+                    </div>
+                </div>
+                <div id="hud_menu_tr_fixed_opts">
+                    <div class="hud-menu-field">
+                        <label for="hud_menu_tr_subject_names">Subject names</label>
+                        <input id="hud_menu_tr_subject_names" type="text" autocomplete="off" placeholder="e.g. Max, Laura, Sam">
+                        <div class="hud-menu-hint">Separate names with commas. Only these subjects are tracked.</div>
+                    </div>
+                </div>
+                <div id="hud_menu_tr_dynamic_opts">
+                    <div class="hud-menu-field">
+                        <label for="hud_menu_tr_keep_replies">Keep for</label>
+                        <input id="hud_menu_tr_keep_replies" type="number" min="1" max="50" step="1" inputmode="numeric">
+                        <div class="hud-menu-hint">AI replies without a subject before it drops out of the HUD.</div>
+                    </div>
                 </div>
             </div>
             <div class="hud-menu-field">
