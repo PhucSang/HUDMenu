@@ -3,8 +3,8 @@
 A mobile-first UI extension for [SillyTavern](https://github.com/SillyTavern/SillyTavern) (tested with 1.20.x). It adds a draggable floating button that opens a full-screen HUD: horizontal tabs with cards that show values your AI is asked to track — HP, mood, location, inner thoughts, whatever you define.
 
 - **Read-only main page** — cards only, so accidental taps can't change anything. Editing happens in a separate Settings page, and card arrangement only changes in an explicit *Customize layout* mode.
-- **You define the trackers** — tabs and trackers are global (shared by every chat and character), each with a name, a prompt, a data type, and optional unit/icon.
-- **Progress bars per subject** — a *Subjects* tracker draws the same bars (e.g. Bond, Spark, Grudge) for every character, with a fixed list of names or subjects the AI discovers from the story.
+- **You define the trackers** — tabs and trackers are global (shared by every chat and character), each with a name, a prompt, a data type, and an optional icon.
+- **Two data types** — **Text** (free-form text of any length) or **Progress bar** (one or more bars for a single value, or one card per subject with a fixed list of names or subjects discovered from the story).
 - **Hidden JSON contract** — every AI reply ends with an invisible fenced JSON block that SillyTavern never shows in chat. The HUD parses it and updates the cards.
 
 ## Install
@@ -32,33 +32,46 @@ A **tab** has a name and an optional emoji. A **tracker** has:
 | Field | Notes |
 | --- | --- |
 | Name | Also used to suggest the JSON key (editable under *Advanced*) |
-| Prompt | What to track; `{{char}}` and `{{user}}` macros work |
-| Data type | `number`, `text` (short string), `prose` (multi-line) or `subject` (progress bars per subject) |
-| Display | For numbers: plain `value`, or `bar` with min / max / color |
-| Unit | Optional, shown next to the value (e.g. `%`) |
+| Prompt | What to track, how values change, and how long/format text should be; `{{char}}` and `{{user}}` macros work |
+| Data type | `Text` (a string of any length) or `Progress bar` (one or more bars with label, min, max and color) |
 | Icon | Emoji, or an uploaded image — resized to ≤128 px and stored as a file in your SillyTavern user files |
 
 Enable switches decide which trackers are actually sent to the AI; disabled ones stay configured but are excluded from the prompt and hidden from the HUD.
 
-### Subject trackers (progress per subject)
+### Text trackers
 
-A **Subjects** tracker follows the same bars for many subjects — characters, factions, places — e.g. a *Bond Level* tracker where every character has a **Bond** bar plus **Spark** and **Grudge** bars:
-
-- **Main bar**: label, min, max, color.
-- **Extra bars**: any number of additional bars (label, min, max, color) drawn under the main bar.
-- **Subjects**:
-  - *Fixed names*: type the list (e.g. `Max, Laura, Sam`). Only those subjects are tracked and they are always listed, in that order, even before the AI reports them (bars show `—`).
-  - *From story*: no list needed — the AI adds subjects as they appear in the story. A subject stays visible until it has been missing from **Keep for** (default 3) AI replies in a row, then it drops out; if it shows up again it comes back. Each reply's subjects show the values from the newest reply that mentioned them.
-
-Every subject gets its own card, so you can put Max and Laura side by side or resize them in *Customize layout*; their positions are remembered per subject. Trackers are still configured by a single **Prompt** field: write the tracking rules there, e.g. *"Spark rises when X happens. When Spark reaches 10, reset Spark to 0 and add 1 to Bond. When Grudge reaches 10, reset Grudge to 0 and subtract 1 from Bond."* The HUD only displays the numbers the AI reports and clamps bar widths to min/max.
-
-The AI appends subject data as a nested object:
+A **Text** tracker stores a single string with no length limit — use it for a short value like a mood or a location, a paragraph of inner thoughts, a number written as text (e.g. money), or anything else. The prompt decides what to write and how long it should be. The AI returns a plain JSON string:
 
 ````
 ```hud-menu
-{"bond_level": {"Max": {"bond": 5, "spark": 3, "grudge": 0}, "Laura": {"bond": 2, "spark": 10, "grudge": 0}}}
+{"mood": "curious", "thought": "I should ask about the relic.", "money": "$40"}
 ```
 ````
+
+### Progress bar trackers
+
+A **Progress bar** tracker draws one or more bars. It can track a single thing (Hunger, Money, or a small group of stats like HP + MP) or many subjects (a *Bond Level* tracker where every character has a **Bond** bar plus **Spark** and **Grudge** bars):
+
+- **Bars**: add one or more bars; each has a label, min, max and color. The first bar is the main bar, extra bars are drawn under it.
+- **Subjects**:
+  - *Single*: no subjects — one value (or one object of bars when there are several bars) for the whole tracker. The AI returns a plain number for a one-bar tracker, or an object keyed by bar keys for a multi-bar tracker.
+  - *Fixed names*: type the list (e.g. `Max, Laura, Sam`). Only those subjects are tracked and they are always listed, in that order, even before the AI reports them (bars show `—`).
+  - *From story*: no list needed — the AI adds subjects as they appear in the story. Each subject gets its own card. Two optional limits:
+    - **Max subjects**: keep only the N most recently seen subjects (leave empty for no limit).
+    - **Keep for**: drop a subject after N AI replies without it (leave empty to always keep every subject that has appeared).
+    Each reply's subjects show the values from the newest reply that mentioned them.
+
+Trackers are configured by a single **Prompt** field: write the tracking rules there, e.g. *"Spark rises when X happens. When Spark reaches 10, reset Spark to 0 and add 1 to Bond. When Grudge reaches 10, reset Grudge to 0 and subtract 1 from Bond."* The HUD only displays the numbers the AI reports and clamps bar widths to min/max.
+
+Examples:
+
+````
+```hud-menu
+{"hunger": 45, "stats": {"hp": 70, "mp": 20}, "bond_level": {"Max": {"bond": 5, "spark": 3, "grudge": 0}, "Laura": {"bond": 2, "spark": 10, "grudge": 0}}}
+```
+````
+
+Older settings are migrated automatically: `number` with display *value*, `text` and `prose` become **Text**; `number` with display *bar* and `subject` trackers become **Progress bar**. Units are not a separate field anymore — include them in the prompt or as part of the text value.
 
 ### Customizing the layout
 
@@ -67,9 +80,9 @@ The main page is a 6-column grid. Tap **Customize layout** above the cards to re
 - Drag a card to move it to another cell (e.g. put Money and Energy side by side).
 - Drag the striped corner grip to resize a card in grid cells.
 - Cards snap to the grid and can't overlap — dropping onto an occupied cell snaps back.
-- **Reset** returns the tab to the default one-card-per-row layout, **Done** (or `Esc`) leaves layout mode.
+- **Reset** returns the tab to the default layout, **Done** (or `Esc`) leaves layout mode.
 
-The layout is saved per tab in your settings, so each tab can have its own arrangement. New trackers start full-width and can be moved or resized afterwards; disabled or deleted trackers don't affect the grid.
+The layout is saved per tab in your settings, so each tab can have its own arrangement. New trackers start full-width (subject cards half-width) and can be moved or resized afterwards; disabled or deleted trackers don't affect the grid.
 
 ### How tracking works
 

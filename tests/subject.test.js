@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { defaultSpan } from '../src/layout.js';
 import { buildHudPrompt } from '../src/prompt.js';
 import { computeState } from '../src/state.js';
-import { normalizeSettings } from '../src/store.js';
 import { cleanSubjectName, subjectCardId, subjectNameKey } from '../src/subjects.js';
 
 function assistant(mes) {
@@ -19,25 +18,20 @@ function block(data) {
     return '```hud-menu\n' + JSON.stringify(data) + '\n```';
 }
 
-function subjectTracker(overrides = {}) {
+function subjectTracker(subjectOverrides = {}) {
     return {
         id: 'tr_bond',
         key: 'bond_level',
         label: 'Bond Level',
         prompt: 'Track the bond of every character.',
-        type: 'subject',
+        type: 'bar',
         enabled: true,
-        subject: {
-            source: 'dynamic',
-            names: [],
-            keepReplies: 3,
-            main: { key: 'bond', label: 'Bond', min: 0, max: 20, color: '#4caf6e' },
-            meters: [
-                { key: 'spark', label: 'Spark', min: 0, max: 10, color: '#e88b3a' },
-                { key: 'grudge', label: 'Grudge', min: 0, max: 10, color: '#e05252' },
-            ],
-            ...overrides,
-        },
+        bars: [
+            { key: 'bond', label: 'Bond', min: 0, max: 20, color: '#4caf6e' },
+            { key: 'spark', label: 'Spark', min: 0, max: 10, color: '#e88b3a' },
+            { key: 'grudge', label: 'Grudge', min: 0, max: 10, color: '#e05252' },
+        ],
+        subject: { source: 'dynamic', names: [], keepReplies: 3, maxSubjects: null, ...subjectOverrides },
     };
 }
 
@@ -133,16 +127,41 @@ test('dynamic subjects drop out after N replies without being mentioned', () => 
     assert.deepEqual(dropped.values.bond_level.subjects.map(s => s.name), ['Max']);
 
     // A subject that speaks again comes back with fresh values.
-    const returned = computeState(chat, [
-        subjectTracker({ keepReplies: 2 }),
-        { key: 'other', type: 'text', enabled: true },
-    ]);
-    assert.equal(returned.values.other, null);
-
     const chatWithSam = [...chat, assistant(block({ bond_level: { Sam: { bond: 7, spark: 0, grudge: 0 } } }))];
     const back = computeState(chatWithSam, [subjectTracker({ keepReplies: 2 })]);
     assert.deepEqual(back.values.bond_level.subjects.map(s => s.name), ['Sam', 'Max']);
     assert.deepEqual(back.values.bond_level.subjects[0].values, { bond: 7, spark: 0, grudge: 0 });
+});
+
+test('dynamic subjects are kept forever when keepReplies is null', () => {
+    const chat = [
+        assistant(block({ bond_level: { Sam: { bond: 1, spark: 5, grudge: 0 } } })),
+        assistant(block({ bond_level: { Max: { bond: 2, spark: 0, grudge: 0 } } })),
+        assistant(block({ bond_level: { Max: { bond: 3, spark: 1, grudge: 0 } } })),
+        assistant(block({ bond_level: { Max: { bond: 4, spark: 2, grudge: 1 } } })),
+    ];
+    const state = computeState(chat, [subjectTracker({ keepReplies: null })]);
+    assert.deepEqual(state.values.bond_level.subjects.map(s => s.name), ['Max', 'Sam']);
+    assert.deepEqual(state.values.bond_level.subjects[1].values, { bond: 1, spark: 5, grudge: 0 });
+});
+
+test('dynamic subjects can be capped to the most recently active ones', () => {
+    const chat = [
+        assistant(block({ bond_level: { Sam: { bond: 1, spark: 5, grudge: 0 } } })),
+        assistant(block({ bond_level: { Laura: { bond: 2, spark: 1, grudge: 0 } } })),
+        assistant(block({ bond_level: { Max: { bond: 4, spark: 2, grudge: 1 } } })),
+    ];
+    const capped = computeState(chat, [subjectTracker({ keepReplies: null, maxSubjects: 2 })]);
+    assert.deepEqual(capped.values.bond_level.subjects.map(s => s.name), ['Max', 'Laura']);
+    assert.deepEqual(capped.values.bond_level.subjects.map(s => s.values.bond), [4, 2]);
+
+    const all = computeState(chat, [subjectTracker({ keepReplies: null, maxSubjects: null })]);
+    assert.deepEqual(all.values.bond_level.subjects.map(s => s.name), ['Max', 'Laura', 'Sam']);
+
+    // Both limits together: newest reply only, then capped.
+    const both = computeState(chat, [subjectTracker({ keepReplies: 2, maxSubjects: 1 })]);
+    assert.deepEqual(both.values.bond_level.subjects.map(s => s.name), ['Max']);
+    assert.equal(both.values.bond_level.subjects[0].values.bond, 4);
 });
 
 test('subject tracker keeps previous values and warns when the newest reply misses it', () => {
@@ -196,104 +215,57 @@ test('subject tracker ignores junk entries and invalid bar values', () => {
     assert.deepEqual(max.values, { bond: 5, spark: 6, grudge: 0 });
 });
 
-test('subject trackers and plain trackers work together', () => {
+test('text, single bar and subject trackers work together', () => {
     const trackers = [
-        { key: 'hunger', label: 'Hunger', type: 'number', display: 'bar', min: 0, max: 100, enabled: true },
+        { key: 'mood', label: 'Mood', type: 'text', enabled: true },
+        {
+            key: 'hunger',
+            label: 'Hunger',
+            type: 'bar',
+            enabled: true,
+            bars: [{ key: 'value', label: 'Value', min: 0, max: 100, color: '#e05252' }],
+            subject: { source: 'single', names: [], keepReplies: null, maxSubjects: null },
+        },
         subjectTracker(),
     ];
     const chat = [
         assistant(block({
+            mood: 'calm',
             hunger: 40,
             bond_level: { Max: { bond: 5, spark: 3, grudge: 0 } },
         })),
     ];
     const state = computeState(chat, trackers);
-    assert.equal(state.values.hunger, 40);
+    assert.equal(state.values.mood, 'calm');
+    assert.deepEqual(state.values.hunger, { bars: { value: 40 } });
     assert.deepEqual(state.values.bond_level.subjects[0].values, { bond: 5, spark: 3, grudge: 0 });
     assert.equal(state.lastReplyStatus, 'ok');
 });
 
-test('normalizeSettings repairs subject tracker configuration', () => {
-    const settings = normalizeSettings({
-        tabs: [{
-            id: 'tab_1',
-            name: 'Story',
-            items: [{
-                id: 'tr_bond',
-                key: 'bond_level',
-                label: 'Bond Level',
-                prompt: 'Track bonds',
-                type: 'subject',
-                subject: {
-                    source: 'fixed',
-                    names: [' Max ', 'max', '', 'Laura', 'LAURA', 'Sam'],
-                    keepReplies: 999,
-                    main: { label: '', min: 5, max: 2 },
-                    meters: [
-                        { label: 'Spark', min: 0, max: 10, color: '#e88b3a' },
-                        { label: 'spark', min: 0, max: 10 },
-                        { label: '', min: 0, max: 5 },
-                        { label: 'Grudge', min: 0, max: 10, color: 'nope' },
-                        { label: 'Bad', min: 0, max: 5 },
-                    ],
-                },
-            }],
-            layout: {
-                'tr_bond::max': { x: 0, y: 0, w: 3, h: 2 },
-                'tr_bond::laura': { x: 3, y: 0, w: 3, h: 2 },
-                'tr_other::max': { x: 0, y: 0, w: 3, h: 2 },
-            },
-        }],
-    });
-
-    const tracker = settings.tabs[0].items[0];
-    assert.equal(tracker.type, 'subject');
-    assert.equal(tracker.subject.source, 'fixed');
-    assert.deepEqual(tracker.subject.names, ['Max', 'Laura', 'Sam']);
-    assert.equal(tracker.subject.keepReplies, 50);
-    assert.equal(tracker.subject.main.label, 'Value');
-    assert.equal(tracker.subject.main.key, 'value');
-    assert.equal(tracker.subject.main.min, 5);
-    assert.equal(tracker.subject.main.max, 105);
-    assert.equal(tracker.subject.main.color, '#4caf6e');
-    assert.equal(tracker.subject.meters.length, 4);
-    assert.deepEqual(tracker.subject.meters.map(m => m.label), ['Spark', 'spark', 'Grudge', 'Bad']);
-    assert.equal(new Set(tracker.subject.meters.map(m => m.key)).size, 4);
-    assert.equal(tracker.subject.meters[0].key, 'spark');
-    assert.equal(tracker.subject.meters[1].key, 'spark_2');
-    assert.equal(tracker.subject.meters[0].color, '#e88b3a');
-    assert.equal(tracker.subject.meters[2].color, '#e05252');
-
-    // Layout entries for subject cards survive; entries for unknown trackers are dropped.
-    assert.deepEqual(settings.tabs[0].layout, {
-        'tr_bond::max': { x: 0, y: 0, w: 3, h: 2 },
-        'tr_bond::laura': { x: 3, y: 0, w: 3, h: 2 },
-    });
-    // A fixed source without names falls back to dynamic.
-    const noNames = normalizeSettings({
-        tabs: [{ id: 't', name: 'T', items: [{ key: 'b', label: 'B', type: 'subject', subject: { source: 'fixed', names: [] } }] }],
-    });
-    assert.equal(noNames.tabs[0].items[0].subject.source, 'dynamic');
-    assert.equal(noNames.tabs[0].items[0].subject.keepReplies, 3);
-});
-
-test('buildHudPrompt describes subject trackers', () => {
+test('buildHudPrompt describes fixed and dynamic subject trackers', () => {
     const fixed = buildHudPrompt([subjectTracker({ source: 'fixed', names: ['Max', 'Laura', 'Sam'] })]);
-    assert.match(fixed, /"bond_level" \| Bond Level \(subject progress\): Track the bond of every character\./);
+    assert.match(fixed, /"bond_level" \| Bond Level \(progress bar\): Track the bond of every character\./);
     assert.match(fixed, /```hud-menu\n\{"bond_level":\{"Max":\{"bond":0,"spark":0,"grudge":0\}\}\}\n```/);
-    assert.match(fixed, /"subject" keys: an object whose keys are subject names/);
     assert.match(fixed, /Bars of "bond_level": "bond" \(Bond, 0 to 20\), "spark" \(Spark, 0 to 10\), "grudge" \(Grudge, 0 to 10\)\./);
     assert.match(fixed, /Subjects of "bond_level": Max, Laura, Sam\. Use exactly these names as keys/);
 
-    const dynamic = buildHudPrompt([subjectTracker()]);
+    const dynamic = buildHudPrompt([subjectTracker({ keepReplies: 4, maxSubjects: 6 })]);
     assert.match(dynamic, /\{"bond_level":\{"Name":\{"bond":0,"spark":0,"grudge":0\}\}\}/);
     assert.match(dynamic, /Subjects of "bond_level": use one key per subject the story currently involves/);
+    assert.match(dynamic, /Leave out subjects that have not appeared for the last 4 replies\./);
+    assert.match(dynamic, /Report at most 6 subjects at a time/);
+
+    const always = buildHudPrompt([subjectTracker({ keepReplies: null, maxSubjects: null })]);
+    assert.match(always, /keep every subject that has appeared so far, even if it is not in the current scene\./);
+    assert.doesNotMatch(always, /Report at most/);
 });
 
-test('defaultSpan gives subject cards half width and one row per two extra bars', () => {
-    assert.deepEqual(defaultSpan({ type: 'subject', meterCount: 0 }), { w: 3, h: 2 });
-    assert.deepEqual(defaultSpan({ type: 'subject', meterCount: 2 }), { w: 3, h: 2 });
-    assert.deepEqual(defaultSpan({ type: 'subject', meterCount: 3 }), { w: 3, h: 3 });
-    assert.deepEqual(defaultSpan({ type: 'subject', meterCount: 5 }), { w: 3, h: 4 });
-    assert.deepEqual(defaultSpan({ type: 'subject-empty' }), { w: 6, h: 1 });
+test('defaultSpan sizes text and bar cards', () => {
+    assert.deepEqual(defaultSpan({ type: 'text' }), { w: 6, h: 2 });
+    assert.deepEqual(defaultSpan({ type: 'bar', kind: 'bar-single', barCount: 1 }), { w: 6, h: 2 });
+    assert.deepEqual(defaultSpan({ type: 'bar', kind: 'bar-single', barCount: 5 }), { w: 6, h: 3 });
+    assert.deepEqual(defaultSpan({ type: 'bar', kind: 'bar-subject', barCount: 3 }), { w: 3, h: 2 });
+    assert.deepEqual(defaultSpan({ type: 'bar', kind: 'bar-subject', barCount: 4 }), { w: 3, h: 3 });
+    assert.deepEqual(defaultSpan({ type: 'bar', kind: 'bar-subject', barCount: 6 }), { w: 3, h: 4 });
+    assert.deepEqual(defaultSpan({ type: 'bar-empty', kind: 'bar-empty', barCount: 1 }), { w: 6, h: 1 });
 });

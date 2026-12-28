@@ -50,10 +50,10 @@ test('findFreeSpot scans rows and fills gaps', () => {
 
 test('resolveLayout keeps valid stored rectangles and auto-places the rest', () => {
     const items = [
-        { id: 'a', type: 'number', display: 'value' },
-        { id: 'b', type: 'number', display: 'value' },
-        { id: 'c', type: 'number', display: 'bar' },
-        { id: 'd', type: 'prose' },
+        { id: 'a', type: 'text' },
+        { id: 'b', type: 'text' },
+        { id: 'c', type: 'bar', kind: 'bar-single', barCount: 1 },
+        { id: 'd', type: 'bar', kind: 'bar-subject', barCount: 4 },
     ];
     const stored = {
         a: { x: 0, y: 0, w: 3, h: 1 },
@@ -67,8 +67,8 @@ test('resolveLayout keeps valid stored rectangles and auto-places the rest', () 
     assert.deepEqual(placements.b, { x: 3, y: 0, w: 3, h: 1 });
     // c keeps its stored size (3x1) but gets the first free spot on row 1
     assert.deepEqual(placements.c, { x: 0, y: 1, w: 3, h: 1 });
-    // d has no stored rect -> default span for prose (full width, 3 rows)
-    assert.deepEqual(placements.d, { x: 0, y: 2, w: GRID_COLUMNS, h: 3 });
+    // d has no stored rect -> default span for a 4-bar subject card (half width, 3 rows)
+    assert.deepEqual(placements.d, { x: 3, y: 1, w: 3, h: 3 });
 
     const rects = Object.values(placements);
     for (let i = 0; i < rects.length; i++) {
@@ -78,23 +78,26 @@ test('resolveLayout keeps valid stored rectangles and auto-places the rest', () 
     }
 });
 
-test('resolveLayout without stored layout keeps one full-width card per row', () => {
+test('resolveLayout without stored layout stacks default cards top to bottom', () => {
     const items = [
-        { id: 'a', type: 'number', display: 'value' },
-        { id: 'b', type: 'number', display: 'bar' },
-        { id: 'c', type: 'text' },
+        { id: 'a', type: 'text' },
+        { id: 'b', type: 'bar', kind: 'bar-single', barCount: 1 },
+        { id: 'c', type: 'bar', kind: 'bar-subject', barCount: 4 },
     ];
     const placements = resolveLayout(items, undefined);
-    assert.deepEqual(placements.a, { x: 0, y: 0, w: 6, h: 1 });
-    assert.deepEqual(placements.b, { x: 0, y: 1, w: 6, h: 2 });
-    assert.deepEqual(placements.c, { x: 0, y: 3, w: 6, h: 1 });
-    assert.equal(layoutRowCount(placements), 4);
+    assert.deepEqual(placements.a, { x: 0, y: 0, w: 6, h: 2 });
+    assert.deepEqual(placements.b, { x: 0, y: 2, w: 6, h: 2 });
+    assert.deepEqual(placements.c, { x: 0, y: 4, w: 3, h: 3 });
+    assert.equal(layoutRowCount(placements), 7);
 });
 
 test('defaultSpan varies by tracker kind', () => {
-    assert.deepEqual(defaultSpan({ type: 'number', display: 'value' }), { w: 6, h: 1 });
-    assert.deepEqual(defaultSpan({ type: 'number', display: 'bar' }), { w: 6, h: 2 });
-    assert.deepEqual(defaultSpan({ type: 'text' }), { w: 6, h: 1 });
-    assert.deepEqual(defaultSpan({ type: 'prose' }), { w: 6, h: 3 });
     assert.deepEqual(defaultSpan(undefined), { w: 6, h: 1 });
+    assert.deepEqual(defaultSpan({ type: 'text' }), { w: 6, h: 2 });
+    assert.deepEqual(defaultSpan({ type: 'bar', kind: 'bar-single', barCount: 1 }), { w: 6, h: 2 });
+    assert.deepEqual(defaultSpan({ type: 'bar', kind: 'bar-single', barCount: 4 }), { w: 6, h: 3 });
+    assert.deepEqual(defaultSpan({ type: 'bar', kind: 'bar-subject', barCount: 3 }), { w: 3, h: 2 });
+    assert.deepEqual(defaultSpan({ type: 'bar', kind: 'bar-subject', barCount: 4 }), { w: 3, h: 3 });
+    assert.deepEqual(defaultSpan({ type: 'bar', kind: 'bar-subject', barCount: 6 }), { w: 3, h: 4 });
+    assert.deepEqual(defaultSpan({ type: 'bar-empty', kind: 'bar-empty' }), { w: 6, h: 1 });
 });

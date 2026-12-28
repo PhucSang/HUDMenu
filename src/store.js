@@ -4,9 +4,8 @@ import {
     DEFAULT_BAR_COLOR,
     DEFAULT_BAR_MAX,
     DEFAULT_BAR_MIN,
-    DEFAULT_KEEP_REPLIES,
     DEFAULT_SETTINGS,
-    DISPLAY_MODES,
+    LEGACY_DEFAULT_KEEP_REPLIES,
     MAX_BARS,
     MAX_EMOJI_LENGTH,
     MAX_KEY_LENGTH,
@@ -15,7 +14,6 @@ import {
     MAX_PROMPT_LENGTH,
     MAX_SUBJECTS,
     MAX_TAB_NAME_LENGTH,
-    MAX_UNIT_LENGTH,
     METER_COLORS,
     MODULE_NAME,
     SUBJECT_SOURCES,
@@ -95,11 +93,23 @@ function toFiniteNumber(value, fallback) {
     return Number.isFinite(num) ? num : fallback;
 }
 
-function normalizeSubjectMeter(raw, usedKeys, defaults) {
+/**
+ * Parses an optional positive whole number limit. Empty / null / invalid values mean "no limit".
+ * @param {any} value
+ * @param {number} max
+ * @returns {number | null}
+ */
+function toOptionalLimit(value, max) {
+    if (value === null || value === undefined || value === '') return null;
+    const num = typeof value === 'number' ? value : Number(value);
+    if (!Number.isFinite(num) || num < 1) return null;
+    return Math.min(Math.max(Math.round(num), 1), max);
+}
+
+function normalizeBarDef(raw, usedKeys, defaults) {
     const data = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-    const label = typeof data.label === 'string' && data.label.trim()
-        ? data.label.trim().slice(0, MAX_LABEL_LENGTH)
-        : defaults.label;
+    const rawLabel = typeof data.label === 'string' ? data.label.trim() : '';
+    const label = (rawLabel || defaults.label).slice(0, MAX_LABEL_LENGTH);
 
     let key = isValidKey(data.key) ? data.key : slugify(label);
     key = makeUniqueKey(key, usedKeys);
@@ -107,7 +117,7 @@ function normalizeSubjectMeter(raw, usedKeys, defaults) {
 
     const min = toFiniteNumber(data.min, defaults.min);
     let max = toFiniteNumber(data.max, defaults.max);
-    if (max <= min) max = min + 100;
+    if (max <= min) max = min + DEFAULT_BAR_MAX;
 
     return {
         key,
@@ -119,59 +129,148 @@ function normalizeSubjectMeter(raw, usedKeys, defaults) {
 }
 
 /**
- * Normalizes the subject-progress configuration of a tracker.
+ * Normalizes the bars of a bar tracker, accepting the legacy subject layout
+ * (`subject.main` + `subject.meters`) and the legacy number bar (`min`/`max`/`color`).
  * @param {any} raw
+ * @returns {{ key: string, label: string, min: number, max: number, color: string }[]}
  */
-export function normalizeSubjectConfig(raw) {
-    const data = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+export function normalizeBars(raw) {
+    const rawType = raw?.type;
+    const data = raw && typeof raw === 'object' ? raw : {};
 
-    const names = [];
-    const seenNames = new Set();
-    for (const rawName of Array.isArray(data.names) ? data.names : []) {
-        const name = cleanSubjectName(rawName);
-        if (!name) continue;
-        const nameKey = subjectNameKey(name);
-        if (!nameKey || seenNames.has(nameKey)) continue;
-        seenNames.add(nameKey);
-        names.push(name);
-        if (names.length >= MAX_SUBJECTS) break;
+    if (rawType === 'number') {
+        const usedKeys = new Set();
+        return [normalizeBarDef(
+            { label: 'Value', min: data.min, max: data.max, color: data.color },
+            usedKeys,
+            { label: 'Value', min: DEFAULT_BAR_MIN, max: DEFAULT_BAR_MAX, color: COLOR_PATTERN.test(data.color) ? data.color : DEFAULT_BAR_COLOR },
+        )];
     }
 
-    const source = SUBJECT_SOURCES.includes(data.source) && data.source === 'fixed' && names.length > 0
-        ? 'fixed'
-        : 'dynamic';
+    const subjectCfg = data.subject && typeof data.subject === 'object' && !Array.isArray(data.subject) ? data.subject : null;
+    const legacySubject = rawType === 'subject' || (rawType === 'bar' && !Array.isArray(data.bars) && subjectCfg && (subjectCfg.main || subjectCfg.meters));
 
-    const keepReplies = Math.min(
-        Math.max(Math.round(toFiniteNumber(data.keepReplies, DEFAULT_KEEP_REPLIES)), 1),
-        MAX_KEEP_REPLIES,
-    );
+    if (!legacySubject && Array.isArray(data.bars)) {
+        const usedKeys = new Set();
+        const bars = [];
+        for (const [index, rawBar] of data.bars.entries()) {
+            if (!rawBar || typeof rawBar !== 'object' || Array.isArray(rawBar)) continue;
+            bars.push(normalizeBarDef(rawBar, usedKeys, {
+                label: index === 0 ? 'Value' : `Bar ${index + 1}`,
+                min: DEFAULT_BAR_MIN,
+                max: index === 0 ? DEFAULT_BAR_MAX : 10,
+                color: METER_COLORS[index % METER_COLORS.length],
+            }));
+            if (bars.length >= MAX_BARS) break;
+        }
+        if (bars.length > 0) return bars;
+    }
+
+    if (legacySubject && subjectCfg) {
+        const usedKeys = new Set();
+        const bars = [];
+        bars.push(normalizeBarDef(subjectCfg.main, usedKeys, {
+            label: 'Value',
+            min: DEFAULT_BAR_MIN,
+            max: DEFAULT_BAR_MAX,
+            color: METER_COLORS[0],
+        }));
+        for (const rawMeter of Array.isArray(subjectCfg.meters) ? subjectCfg.meters : []) {
+            if (!rawMeter || typeof rawMeter !== 'object' || Array.isArray(rawMeter)) continue;
+            if (typeof rawMeter.label !== 'string' || !rawMeter.label.trim()) continue;
+            bars.push(normalizeBarDef(rawMeter, usedKeys, {
+                label: 'Bar',
+                min: 0,
+                max: 10,
+                color: METER_COLORS[bars.length % METER_COLORS.length],
+            }));
+            if (bars.length >= MAX_BARS) break;
+        }
+        return bars;
+    }
 
     const usedKeys = new Set();
-    const main = normalizeSubjectMeter(data.main, usedKeys, {
+    return [normalizeBarDef({}, usedKeys, {
         label: 'Value',
         min: DEFAULT_BAR_MIN,
         max: DEFAULT_BAR_MAX,
-        color: METER_COLORS[0],
-    });
+        color: DEFAULT_BAR_COLOR,
+    })];
+}
 
-    const meters = [];
-    for (const rawMeter of Array.isArray(data.meters) ? data.meters : []) {
-        if (!rawMeter || typeof rawMeter !== 'object' || Array.isArray(rawMeter)) continue;
-        if (typeof rawMeter.label !== 'string' || !rawMeter.label.trim()) continue;
-        meters.push(normalizeSubjectMeter(rawMeter, usedKeys, {
-            label: 'Bar',
-            min: 0,
-            max: 10,
-            color: METER_COLORS[(meters.length + 1) % METER_COLORS.length],
-        }));
-        if (meters.length >= MAX_BARS) break;
+function cleanNames(rawNames) {
+    const names = [];
+    const seen = new Set();
+    for (const rawName of Array.isArray(rawNames) ? rawNames : []) {
+        const name = cleanSubjectName(rawName);
+        if (!name) continue;
+        const nameKey = subjectNameKey(name);
+        if (!nameKey || seen.has(nameKey)) continue;
+        seen.add(nameKey);
+        names.push(name);
+        if (names.length >= MAX_SUBJECTS) break;
     }
-
-    return { source, names, keepReplies, main, meters };
+    return names;
 }
 
 /**
- * Normalizes one tracker object in place and returns it.
+ * Normalizes the subject settings of a tracker. Legacy types are migrated:
+ * number with a bar display becomes a single-value bar tracker, number values / text / prose become text,
+ * old subject trackers become bar trackers with a fixed or dynamic subject list.
+ * @param {any} raw
+ * @param {'text' | 'bar'} type
+ */
+export function normalizeSubjectConfig(raw, type = 'bar') {
+    const data = raw?.subject && typeof raw.subject === 'object' && !Array.isArray(raw.subject) ? raw.subject : {};
+    const rawType = raw?.type;
+
+    if (type !== 'bar') {
+        return { source: 'single', names: [], keepReplies: null, maxSubjects: null };
+    }
+
+    const names = cleanNames(data.names);
+    const legacySubject = rawType === 'subject' || (rawType === 'bar' && !Array.isArray(raw?.bars) && (data.main || data.meters));
+    const legacyNumberBar = rawType === 'number';
+
+    let source;
+    if (legacyNumberBar) {
+        source = 'single';
+    } else if (legacySubject) {
+        source = data.source === 'fixed' && names.length > 0 ? 'fixed' : 'dynamic';
+    } else if (data.source === 'fixed') {
+        source = names.length > 0 ? 'fixed' : 'dynamic';
+    } else if (data.source === 'dynamic') {
+        source = 'dynamic';
+    } else {
+        source = SUBJECT_SOURCES.includes(data.source) ? data.source : 'single';
+    }
+
+    let keepReplies;
+    let maxSubjects;
+    if (legacySubject) {
+        keepReplies = Math.min(
+            Math.max(Math.round(toFiniteNumber(data.keepReplies, LEGACY_DEFAULT_KEEP_REPLIES)), 1),
+            MAX_KEEP_REPLIES,
+        );
+        maxSubjects = null;
+    } else if (legacyNumberBar) {
+        keepReplies = null;
+        maxSubjects = null;
+    } else {
+        keepReplies = toOptionalLimit(data.keepReplies, MAX_KEEP_REPLIES);
+        maxSubjects = toOptionalLimit(data.maxSubjects, MAX_SUBJECTS);
+    }
+
+    return {
+        source,
+        names: source === 'fixed' ? names : [],
+        keepReplies,
+        maxSubjects,
+    };
+}
+
+/**
+ * Normalizes one tracker object and returns the clean shape.
  * @param {object} raw
  * @param {Set<string>} usedIds
  * @param {Set<string>} usedKeys
@@ -184,14 +283,13 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
     const label = typeof raw.label === 'string' && raw.label.trim()
         ? raw.label.trim().slice(0, MAX_LABEL_LENGTH)
         : 'Tracker';
-    const type = TRACKER_TYPES.includes(raw.type) ? raw.type : 'number';
-    const display = type === 'number' && DISPLAY_MODES.includes(raw.display) && raw.display === 'bar'
-        ? 'bar'
-        : 'value';
 
-    const min = toFiniteNumber(raw.min, DEFAULT_BAR_MIN);
-    let max = toFiniteNumber(raw.max, DEFAULT_BAR_MAX);
-    if (max <= min) max = min + DEFAULT_BAR_MAX || min + 100;
+    /** @type {'text' | 'bar'} */
+    let type;
+    if (raw.type === 'bar' || raw.type === 'subject') type = 'bar';
+    else if (raw.type === 'number') type = raw.display === 'bar' ? 'bar' : 'text';
+    else type = 'text';
+    if (!TRACKER_TYPES.includes(type)) type = 'text';
 
     let key = isValidKey(raw.key) ? raw.key : slugify(label);
     key = makeUniqueKey(key, usedKeys);
@@ -203,15 +301,11 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
         label,
         prompt: typeof raw.prompt === 'string' ? raw.prompt.slice(0, MAX_PROMPT_LENGTH) : '',
         type,
-        display,
-        min,
-        max,
-        unit: typeof raw.unit === 'string' ? raw.unit.slice(0, MAX_UNIT_LENGTH) : '',
-        color: COLOR_PATTERN.test(raw.color) ? raw.color : DEFAULT_BAR_COLOR,
+        bars: type === 'bar' ? normalizeBars(raw) : [],
+        subject: normalizeSubjectConfig(raw, type),
         emoji: typeof raw.emoji === 'string' ? raw.emoji.slice(0, MAX_EMOJI_LENGTH) : '',
         iconPath: typeof raw.iconPath === 'string' ? raw.iconPath : '',
         enabled: raw.enabled !== false,
-        subject: normalizeSubjectConfig(raw.subject),
     };
 }
 

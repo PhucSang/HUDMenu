@@ -13,63 +13,71 @@ function formatBound(value) {
 }
 
 function barsOf(tracker) {
-    const cfg = tracker?.subject ?? {};
-    const main = cfg.main && typeof cfg.main === 'object' ? cfg.main : null;
-    const bars = [];
-    if (main) bars.push(main);
-    for (const meter of Array.isArray(cfg.meters) ? cfg.meters : []) {
-        if (meter && typeof meter === 'object') bars.push(meter);
-    }
-    return bars;
+    return (Array.isArray(tracker?.bars) ? tracker.bars : [])
+        .filter(bar => bar && typeof bar === 'object' && typeof bar.key === 'string' && bar.key);
+}
+
+function sourceOf(tracker) {
+    const source = tracker?.subject?.source;
+    return source === 'fixed' || source === 'dynamic' ? source : 'single';
 }
 
 function describeKind(tracker) {
-    if (tracker.type === 'subject') return 'subject progress';
-    if (tracker.type === 'number') {
-        const parts = ['number'];
-        if (tracker.display === 'bar') {
-            parts.push(`range ${formatBound(tracker.min)} to ${formatBound(tracker.max)}`);
-        }
-        const unit = oneLine(tracker.unit);
-        if (unit) parts.push(`unit: ${unit}`);
-        return parts.join(', ');
-    }
-    if (tracker.type === 'prose') return 'prose text';
-    return 'short text';
+    return tracker.type === 'bar' ? 'progress bar' : 'text';
 }
 
 function skeletonValue(tracker) {
-    if (tracker.type === 'subject') {
-        const bars = barsOf(tracker);
-        const sample = {};
-        for (const bar of bars) sample[bar.key] = 0;
-        const cfg = tracker.subject ?? {};
-        const sampleName = cfg.source === 'fixed' && Array.isArray(cfg.names) && cfg.names[0]
-            ? oneLine(cfg.names[0])
-            : 'Name';
-        return { [sampleName]: sample };
-    }
-    return tracker.type === 'number' ? 0 : '';
+    if (tracker.type !== 'bar') return '';
+
+    const bars = barsOf(tracker);
+    const sample = {};
+    for (const bar of bars) sample[bar.key] = 0;
+
+    const source = sourceOf(tracker);
+    if (source === 'single') return bars.length === 1 ? 0 : sample;
+
+    const cfg = tracker.subject ?? {};
+    const sampleName = source === 'fixed' && Array.isArray(cfg.names) && cfg.names[0]
+        ? oneLine(cfg.names[0])
+        : 'Name';
+    return { [sampleName]: sample };
 }
 
-function describeSubjects(tracker) {
-    const cfg = tracker.subject ?? {};
+function describeBars(tracker) {
     const bars = barsOf(tracker);
+    const source = sourceOf(tracker);
     const barList = bars
         .map(bar => `"${bar.key}" (${oneLine(bar.label) || bar.key}, ${formatBound(bar.min)} to ${formatBound(bar.max)})`)
         .join(', ');
+
+    if (source === 'single') {
+        if (bars.length === 1) {
+            return [`  - Range of "${tracker.key}": ${formatBound(bars[0].min)} to ${formatBound(bars[0].max)}. Output a plain JSON number.`];
+        }
+        return [`  - Bars of "${tracker.key}": ${barList}. Output an object of plain numbers using these bar keys.`];
+    }
+
     const lines = [`  - Bars of "${tracker.key}": ${barList}.`];
-    if (cfg.source === 'fixed' && Array.isArray(cfg.names) && cfg.names.length > 0) {
+    const cfg = tracker.subject ?? {};
+    if (source === 'fixed' && Array.isArray(cfg.names) && cfg.names.length > 0) {
         lines.push(`  - Subjects of "${tracker.key}": ${cfg.names.map(oneLine).join(', ')}. Use exactly these names as keys and include each one in every block.`);
     } else {
-        lines.push(`  - Subjects of "${tracker.key}": use one key per subject the story currently involves (names as written in the story). Add new subjects when they appear, keep the ones still relevant, and leave out subjects that are no longer part of the scene.`);
+        const parts = ['use one key per subject the story currently involves (names as written in the story).'];
+        if (cfg.keepReplies === null || cfg.keepReplies === undefined) {
+            parts.push('Add new subjects when they appear and keep every subject that has appeared so far, even if it is not in the current scene.');
+        } else {
+            parts.push(`Add new subjects when they appear. Leave out subjects that have not appeared for the last ${formatBound(cfg.keepReplies)} replies.`);
+        }
+        if (cfg.maxSubjects !== null && cfg.maxSubjects !== undefined) {
+            parts.push(`Report at most ${formatBound(cfg.maxSubjects)} subjects at a time: the most recently relevant ones.`);
+        }
+        lines.push(`  - Subjects of "${tracker.key}": ${parts.join(' ')}`);
     }
     return lines;
 }
 
 /**
  * Extracts the latest recorded values that can be echoed back to the AI.
- * Subject trackers only include subjects that have at least one numeric bar.
  * @param {object[]} trackers
  * @param {Record<string, any> | null | undefined} values
  */
@@ -79,22 +87,39 @@ export function currentValuesOf(trackers, values) {
 
     for (const tracker of trackers) {
         const value = values[tracker.key];
-        if (tracker.type === 'subject') {
-            const subjects = Array.isArray(value?.subjects) ? value.subjects : [];
-            const map = {};
-            for (const subject of subjects) {
-                const bars = {};
+        if (tracker.type === 'bar') {
+            const bars = barsOf(tracker);
+            const source = sourceOf(tracker);
+
+            if (source === 'single') {
+                const barValues = value?.bars && typeof value.bars === 'object' ? value.bars : {};
+                const map = {};
                 let hasAny = false;
-                for (const bar of barsOf(tracker)) {
-                    const num = subject?.values?.[bar.key];
+                for (const bar of bars) {
+                    const num = barValues[bar.key];
                     if (typeof num === 'number' && Number.isFinite(num)) {
-                        bars[bar.key] = num;
+                        map[bar.key] = num;
                         hasAny = true;
                     }
                 }
-                if (hasAny && subject?.name) map[subject.name] = bars;
+                if (hasAny) result[tracker.key] = bars.length === 1 ? map[bars[0].key] : map;
+            } else {
+                const subjects = Array.isArray(value?.subjects) ? value.subjects : [];
+                const map = {};
+                for (const subject of subjects) {
+                    const barMap = {};
+                    let hasAny = false;
+                    for (const bar of bars) {
+                        const num = subject?.values?.[bar.key];
+                        if (typeof num === 'number' && Number.isFinite(num)) {
+                            barMap[bar.key] = num;
+                            hasAny = true;
+                        }
+                    }
+                    if (hasAny && subject?.name) map[subject.name] = barMap;
+                }
+                if (Object.keys(map).length > 0) result[tracker.key] = map;
             }
-            if (Object.keys(map).length > 0) result[tracker.key] = map;
         } else if (value !== null && value !== undefined) {
             result[tracker.key] = value;
         }
@@ -132,8 +157,9 @@ export function buildHudPrompt(trackers, values) {
     lines.push('');
     lines.push('Rules:');
     lines.push('- Include every key listed below in every block, using the same key names.');
-    lines.push('- "number" keys: a plain JSON number (no quotes). "text" keys: a short string. "prose" keys: a longer string (use \\n for line breaks).');
-    lines.push('- "subject" keys: an object whose keys are subject names; each subject value is an object of plain JSON numbers using the bars listed for that tracker.');
+    lines.push('- "text" keys: a string of any length (use \\n for line breaks). The tracker\'s instructions define what to write and how long.');
+    lines.push('- Progress-bar keys with no subjects: a plain JSON number for a one-bar tracker, or an object of plain JSON numbers keyed by the bar keys listed below for a multi-bar tracker.');
+    lines.push('- Progress-bar keys with subjects: an object whose keys are subject names; each subject value is an object of plain JSON numbers using the bar keys listed for that tracker.');
     lines.push('- Keep the JSON valid: double quotes, no comments, no trailing commas.');
     lines.push('- Start each block from the Current values below. Carry them forward: keep every value that the latest events do not change, and never reset or reroll a value unless the story requires it.');
     lines.push('- When a tracker\'s instructions involve a calculation (e.g. adding or subtracting when another value reaches a threshold), calculate it from the Current values.');
@@ -152,7 +178,7 @@ export function buildHudPrompt(trackers, values) {
         const label = oneLine(tracker.label) || tracker.key;
         const prompt = oneLine(tracker.prompt) || label;
         lines.push(`- "${tracker.key}" | ${label} (${describeKind(tracker)}): ${prompt}`);
-        if (tracker.type === 'subject') lines.push(...describeSubjects(tracker));
+        if (tracker.type === 'bar') lines.push(...describeBars(tracker));
     }
 
     return lines.join('\n');

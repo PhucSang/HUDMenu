@@ -12,17 +12,21 @@ export const MAX_CARD_ROWS = 12;
 /** Height of one grid row in pixels. Keep in sync with --hud-grid-row in style.css. */
 export const GRID_ROW_HEIGHT = 96;
 
-/** Default span of a card, full width so unconfigured tabs keep the one-per-row look. */
+/**
+ * Default span of a card. `barCount` is the number of bars of a bar tracker.
+ */
 export function defaultSpan(tracker) {
-    if (tracker?.type === 'subject') {
-        // Subject cards start half width and grow taller when extra bars need room.
-        const extra = Math.max(0, (Number(tracker.meterCount) || 0) - 2);
-        return { w: 3, h: 2 + Math.ceil(extra / 2) };
-    }
-    if (tracker?.type === 'subject-empty') return { w: GRID_COLUMNS, h: 1 };
-    if (tracker?.type === 'number' && tracker.display === 'bar') return { w: GRID_COLUMNS, h: 2 };
-    if (tracker?.type === 'prose') return { w: GRID_COLUMNS, h: 3 };
-    return { w: GRID_COLUMNS, h: 1 };
+  if (tracker?.kind === 'bar-empty' || tracker?.type === 'bar-empty') return { w: GRID_COLUMNS, h: 1 };
+  if (tracker?.type === 'bar') {
+    const bars = Math.max(1, Number(tracker.barCount) || 1);
+    const height = 2 + Math.ceil(Math.max(0, bars - 3) / 2);
+    // Single-value bars span the full row; subject cards start half width.
+    const width = tracker.kind === 'bar-subject' || tracker.kind === 'subject' ? 3 : GRID_COLUMNS;
+    return { w: width, h: height };
+  }
+  // Text cards start full width with room for a few lines.
+  if (tracker?.type === 'text') return { w: GRID_COLUMNS, h: 2 };
+  return { w: GRID_COLUMNS, h: 1 };
 }
 
 function toInt(value) {

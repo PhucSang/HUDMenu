@@ -22,20 +22,21 @@ export const EXTENSION_PATH = 'third-party/HUDMenu';
 /** Template id passed to renderExtensionTemplateAsync(). */
 export const TEMPLATE_ID = 'templates/hud';
 
-export const TRACKER_TYPES = Object.freeze(['number', 'text', 'prose', 'subject']);
-export const DISPLAY_MODES = Object.freeze(['value', 'bar']);
+export const TRACKER_TYPES = Object.freeze(['text', 'bar']);
 
-/** Where the subject list of a subject tracker comes from. */
-export const SUBJECT_SOURCES = Object.freeze(['fixed', 'dynamic']);
+/** Where the subject list of a bar tracker comes from. */
+export const SUBJECT_SOURCES = Object.freeze(['single', 'fixed', 'dynamic']);
 
-/** Colors offered for subject bars, in order. */
+/** Colors offered for bars, in order. */
 export const METER_COLORS = Object.freeze(['#4caf6e', '#e88b3a', '#4f8ff7', '#e05252', '#9b6ef3', '#e26fa8']);
 
-export const MAX_BARS = 8;
+export const MAX_BARS = 9;
 export const MAX_SUBJECTS = 30;
 export const MAX_SUBJECT_NAME_LENGTH = 40;
-export const DEFAULT_KEEP_REPLIES = 3;
 export const MAX_KEEP_REPLIES = 50;
+
+/** Legacy subject trackers dropped subjects after this many replies; kept for migration only. */
+export const LEGACY_DEFAULT_KEEP_REPLIES = 3;
 
 export const DEFAULT_BAR_COLOR = '#e05252';
 export const DEFAULT_BAR_MIN = 0;

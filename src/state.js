@@ -15,7 +15,26 @@ function isPlainObject(value) {
 }
 
 /**
+ * Returns the normalized bar definitions of a tracker.
+ * @param {object} tracker
+ */
+function barsOf(tracker) {
+    return (Array.isArray(tracker?.bars) ? tracker.bars : []).filter(bar => bar && typeof bar.key === 'string' && bar.key);
+}
+
+function barKeysOf(tracker) {
+    return barsOf(tracker).map(bar => bar.key);
+}
+
+function emptyBarValues(keys) {
+    const values = {};
+    for (const key of keys) values[key] = null;
+    return values;
+}
+
+/**
  * Converts a raw JSON value into the tracker's data type.
+ * Text trackers accept strings (and turn numbers/booleans into strings).
  * @param {object} tracker
  * @param {any} raw
  * @returns {{ ok: boolean, value: any }}
@@ -23,22 +42,15 @@ function isPlainObject(value) {
 export function coerceTrackerValue(tracker, raw) {
     if (raw === null || raw === undefined) return { ok: false, value: null };
 
-    switch (tracker.type) {
-        case 'number': {
-            const num = toFiniteNumber(raw);
-            return num === null ? { ok: false, value: null } : { ok: true, value: num };
+    if (tracker.type === 'text') {
+        if (typeof raw === 'string') return { ok: true, value: raw };
+        if (typeof raw === 'number' || typeof raw === 'boolean') {
+            return { ok: true, value: String(raw) };
         }
-        case 'text':
-        case 'prose': {
-            if (typeof raw === 'string') return { ok: true, value: raw };
-            if (typeof raw === 'number' || typeof raw === 'boolean') {
-                return { ok: true, value: String(raw) };
-            }
-            return { ok: false, value: null };
-        }
-        default:
-            return { ok: false, value: null };
+        return { ok: false, value: null };
     }
+
+    return { ok: false, value: null };
 }
 
 /**
@@ -55,26 +67,17 @@ function isAssistantReply(message) {
     return true;
 }
 
-/* ---------- Subject trackers ---------- */
+/* ---------- Single bar trackers ---------- */
 
-/** Bar keys of a subject tracker: the main bar first, then the extra bars. */
-function barKeysOf(tracker) {
-    const cfg = tracker?.subject ?? {};
-    const keys = [];
-    if (cfg.main && typeof cfg.main.key === 'string' && cfg.main.key) keys.push(cfg.main.key);
-    for (const meter of Array.isArray(cfg.meters) ? cfg.meters : []) {
-        if (meter && typeof meter.key === 'string' && meter.key && !keys.includes(meter.key)) {
-            keys.push(meter.key);
-        }
-    }
-    return keys;
+/**
+ * Empty state of a single-value bar tracker.
+ * @param {object} tracker
+ */
+export function emptySingleBarState(tracker) {
+    return { bars: emptyBarValues(barKeysOf(tracker)) };
 }
 
-function emptyBarValues(keys) {
-    const values = {};
-    for (const key of keys) values[key] = null;
-    return values;
-}
+/* ---------- Subject bar trackers ---------- */
 
 /**
  * Subjects shown before any chat data exists: fixed subjects are listed with empty bars,
@@ -100,13 +103,15 @@ export function emptySubjectState(tracker) {
 }
 
 /**
- * Resolves every subject of a subject tracker from the chat.
+ * Resolves every subject of a subject-based bar tracker from the chat.
  *
  * - Fixed source: every configured subject is always listed, in configured order.
  *   Its values come from the newest reply that contains it; bars missing there fall
  *   back to older replies.
- * - Dynamic source: subjects are discovered from replies. A subject stays visible while
- *   it appeared within the newest `keepReplies` assistant replies, then drops out.
+ * - Dynamic source: subjects are discovered from replies. When `keepReplies` is set, only
+ *   subjects seen within the newest `keepReplies` assistant replies are kept; when it is
+ *   null every subject that ever appeared is kept. `maxSubjects` caps the list to the most
+ *   recently active subjects when set.
  *
  * @param {any[]} chat
  * @param {object} tracker
@@ -115,7 +120,8 @@ export function resolveSubjectValues(chat, tracker) {
     const cfg = tracker?.subject ?? {};
     const bars = barKeysOf(tracker);
     const fixed = cfg.source === 'fixed' && Array.isArray(cfg.names) && cfg.names.length > 0;
-    const keepReplies = Math.max(1, Math.round(Number(cfg.keepReplies)) || 3);
+    const keepReplies = Number.isFinite(cfg.keepReplies) ? Math.max(1, Math.round(cfg.keepReplies)) : null;
+    const maxSubjects = Number.isFinite(cfg.maxSubjects) ? Math.max(1, Math.round(cfg.maxSubjects)) : null;
     const messages = Array.isArray(chat) ? chat : [];
 
     /** @type {Map<string, { key: string, name: string, values: Record<string, number | null>, age: number }>} */
@@ -136,7 +142,7 @@ export function resolveSubjectValues(chat, tracker) {
         if (!isAssistantReply(message)) continue;
         replyAge++;
         const age = replyAge;
-        if (!fixed && age >= keepReplies) break;
+        if (!fixed && keepReplies !== null && age >= keepReplies) break;
 
         const text = typeof message.mes === 'string' ? message.mes : '';
         const { status, data } = extractLastHudData(text);
@@ -165,11 +171,50 @@ export function resolveSubjectValues(chat, tracker) {
         }
     }
 
-    const list = [...records.values()];
-    if (!fixed) list.sort((a, b) => a.age - b.age);
+    let list = [...records.values()];
+    if (!fixed) {
+        list.sort((a, b) => a.age - b.age);
+        if (maxSubjects !== null) list = list.slice(0, maxSubjects);
+    }
     return {
         subjects: list.map(record => ({ key: record.key, name: record.name, values: record.values })),
     };
+}
+
+/* ---------- Warnings ---------- */
+
+function textIssue(parsed, tracker) {
+    if (parsed.status === 'invalid') return 'invalid';
+    if (parsed.status !== 'ok') return 'missing';
+    if (!Object.hasOwn(parsed.data, tracker.key)) return 'missing';
+    return coerceTrackerValue(tracker, parsed.data[tracker.key]).ok ? null : 'invalid';
+}
+
+function singleBarIssue(parsed, tracker) {
+    if (parsed.status === 'invalid') return 'invalid';
+    if (parsed.status !== 'ok') return 'missing';
+    if (!Object.hasOwn(parsed.data, tracker.key)) return 'missing';
+
+    const raw = parsed.data[tracker.key];
+    const bars = barsOf(tracker);
+    if (bars.length === 0) return null;
+    if (bars.length === 1) return toFiniteNumber(raw) === null ? 'invalid' : null;
+    if (!isPlainObject(raw)) return 'invalid';
+
+    let numeric = 0;
+    for (const bar of bars) {
+        if (toFiniteNumber(raw[bar.key]) !== null) numeric++;
+    }
+    if (numeric === 0) return 'invalid';
+    if (numeric < bars.length) return 'missing';
+    return null;
+}
+
+function subjectBarIssue(parsed, tracker) {
+    if (parsed.status === 'invalid') return 'invalid';
+    if (parsed.status !== 'ok') return 'missing';
+    if (!Object.hasOwn(parsed.data, tracker.key)) return 'missing';
+    return isPlainObject(parsed.data[tracker.key]) ? null : 'invalid';
 }
 
 /* ---------- Snapshot ---------- */
@@ -182,7 +227,12 @@ export function createEmptyState(trackers = []) {
     const values = {};
     for (const tracker of trackers) {
         if (!tracker || typeof tracker.key !== 'string') continue;
-        values[tracker.key] = tracker.type === 'subject' ? emptySubjectState(tracker) : null;
+        if (tracker.type === 'bar') {
+            const source = tracker.subject?.source ?? 'single';
+            values[tracker.key] = source === 'single' ? emptySingleBarState(tracker) : emptySubjectState(tracker);
+        } else {
+            values[tracker.key] = null;
+        }
     }
     return { values, warnings: {}, lastReplyStatus: 'no_reply' };
 }
@@ -191,8 +241,9 @@ export function createEmptyState(trackers = []) {
  * Derives the current HUD values from the chat messages.
  *
  * The newest assistant reply wins. Keys that are missing or invalid in that reply keep
- * the value found in an earlier reply (and get a warning); keys that never appear stay null.
- * Subject trackers are resolved per subject (see resolveSubjectValues).
+ * the value found in an earlier reply (and get a warning); keys that never appear stay empty.
+ * Subject bar trackers are resolved per subject (see resolveSubjectValues); single bar
+ * trackers resolve bar by bar.
  *
  * @param {any[]} chat
  * @param {object[]} trackers enabled trackers
@@ -202,19 +253,28 @@ export function computeState(chat, trackers) {
     const state = { values: {}, warnings: {}, lastReplyStatus: 'no_reply' };
     const list = Array.isArray(trackers) ? trackers : [];
 
-    const byKey = new Map();
-    const subjectByKey = new Map();
+    const textTrackers = [];
+    const singleBarTrackers = [];
+    const subjectBarTrackers = [];
+    const seen = new Set();
+
     for (const tracker of list) {
-        if (!tracker || typeof tracker.key !== 'string') continue;
-        if (tracker.type === 'subject') {
-            if (!subjectByKey.has(tracker.key)) subjectByKey.set(tracker.key, tracker);
-            if (!Object.hasOwn(state.values, tracker.key)) {
+        if (!tracker || typeof tracker.key !== 'string' || seen.has(tracker.key)) continue;
+        seen.add(tracker.key);
+
+        if (tracker.type === 'bar') {
+            const source = tracker.subject?.source ?? 'single';
+            if (source === 'single') {
+                singleBarTrackers.push(tracker);
+                state.values[tracker.key] = emptySingleBarState(tracker);
+            } else {
+                subjectBarTrackers.push(tracker);
                 state.values[tracker.key] = emptySubjectState(tracker);
             }
-            continue;
+        } else {
+            textTrackers.push(tracker);
+            state.values[tracker.key] = null;
         }
-        if (!byKey.has(tracker.key)) byKey.set(tracker.key, tracker);
-        state.values[tracker.key] = null;
     }
 
     if (!Array.isArray(chat)) return state;
@@ -226,79 +286,82 @@ export function computeState(chat, trackers) {
             break;
         }
     }
+    if (!newestReply) return state;
 
-    if (newestReply) {
-        const newestText = typeof newestReply.mes === 'string' ? newestReply.mes : '';
-        const newestParsed = extractLastHudData(newestText);
-        state.lastReplyStatus = newestParsed.status;
+    const newestParsed = extractLastHudData(typeof newestReply.mes === 'string' ? newestReply.mes : '');
+    state.lastReplyStatus = newestParsed.status;
 
-        for (const [key, tracker] of subjectByKey) {
-            state.values[key] = resolveSubjectValues(chat, tracker);
-            if (newestParsed.status === 'ok') {
-                if (!Object.hasOwn(newestParsed.data, key)) state.warnings[key] = 'missing';
-                else if (!isPlainObject(newestParsed.data[key])) state.warnings[key] = 'invalid';
-            } else if (newestParsed.status === 'invalid') {
-                state.warnings[key] = 'invalid';
-            } else {
-                state.warnings[key] = 'missing';
-            }
-        }
+    for (const tracker of textTrackers) {
+        const issue = textIssue(newestParsed, tracker);
+        if (issue) state.warnings[tracker.key] = issue;
+    }
+    for (const tracker of singleBarTrackers) {
+        const issue = singleBarIssue(newestParsed, tracker);
+        if (issue) state.warnings[tracker.key] = issue;
+    }
+    for (const tracker of subjectBarTrackers) {
+        state.values[tracker.key] = resolveSubjectValues(chat, tracker);
+        const issue = subjectBarIssue(newestParsed, tracker);
+        if (issue) state.warnings[tracker.key] = issue;
     }
 
-    if (byKey.size === 0 || !newestReply) return state;
+    if (textTrackers.length === 0 && singleBarTrackers.length === 0) return state;
 
-    const resolved = new Set();
-    let lastReplySeen = false;
+    const resolvedText = new Set();
+    const resolvedBars = new Map(singleBarTrackers.map(tracker => [tracker.key, new Set()]));
 
-    for (let i = chat.length - 1; i >= 0 && resolved.size < byKey.size; i--) {
+    for (let i = chat.length - 1; i >= 0; i--) {
         const message = chat[i];
         if (!isAssistantReply(message)) continue;
 
-        const text = typeof message.mes === 'string' ? message.mes : '';
-        const { status, data } = extractLastHudData(text);
-        const isLastReply = !lastReplySeen;
-
-        if (isLastReply) {
-            lastReplySeen = true;
-
-            if (status === 'ok') {
-                for (const [key, tracker] of byKey) {
-                    if (resolved.has(key)) continue;
-                    if (!Object.hasOwn(data, key)) {
-                        state.warnings[key] = 'missing';
-                        continue;
-                    }
-                    const result = coerceTrackerValue(tracker, data[key]);
-                    if (result.ok) {
-                        state.values[key] = result.value;
-                        resolved.add(key);
-                    } else {
-                        state.warnings[key] = 'invalid';
-                    }
-                }
-            } else if (status === 'invalid') {
-                for (const key of byKey.keys()) {
-                    if (!resolved.has(key)) state.warnings[key] = 'invalid';
-                }
-            } else {
-                for (const key of byKey.keys()) {
-                    if (!resolved.has(key)) state.warnings[key] = 'missing';
-                }
-            }
-            continue;
-        }
-
+        const { status, data } = extractLastHudData(typeof message.mes === 'string' ? message.mes : '');
         if (status !== 'ok') continue;
 
-        for (const [key, tracker] of byKey) {
-            if (resolved.has(key)) continue;
-            if (!Object.hasOwn(data, key)) continue;
-            const result = coerceTrackerValue(tracker, data[key]);
+        for (const tracker of textTrackers) {
+            if (resolvedText.has(tracker.key)) continue;
+            if (!Object.hasOwn(data, tracker.key)) continue;
+            const result = coerceTrackerValue(tracker, data[tracker.key]);
             if (result.ok) {
-                state.values[key] = result.value;
-                resolved.add(key);
+                state.values[tracker.key] = result.value;
+                resolvedText.add(tracker.key);
             }
         }
+
+        for (const tracker of singleBarTrackers) {
+            const done = resolvedBars.get(tracker.key);
+            const bars = barsOf(tracker);
+            if (!done || !Object.hasOwn(data, tracker.key)) continue;
+            const raw = data[tracker.key];
+            const values = state.values[tracker.key].bars;
+
+            if (bars.length === 1) {
+                if (!done.has(bars[0].key)) {
+                    const num = toFiniteNumber(raw);
+                    if (num !== null) {
+                        values[bars[0].key] = num;
+                        done.add(bars[0].key);
+                    }
+                }
+                continue;
+            }
+
+            if (!isPlainObject(raw)) continue;
+            for (const bar of bars) {
+                if (done.has(bar.key)) continue;
+                const num = toFiniteNumber(raw[bar.key]);
+                if (num !== null) {
+                    values[bar.key] = num;
+                    done.add(bar.key);
+                }
+            }
+        }
+
+        const allTextDone = textTrackers.every(tracker => resolvedText.has(tracker.key));
+        const allBarsDone = singleBarTrackers.every(tracker => {
+            const done = resolvedBars.get(tracker.key);
+            return barsOf(tracker).every(bar => done?.has(bar.key));
+        });
+        if (allTextDone && allBarsDone) break;
     }
 
     return state;
