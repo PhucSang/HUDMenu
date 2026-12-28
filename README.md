@@ -82,6 +82,7 @@ Each turn, SillyTavern inserts an invisible instruction asking the AI to append 
 ````
 
 - The raw message keeps the block, so the AI sees its own history and stays consistent.
+- The injected prompt also repeats the **Current values** read from the latest reply, so even a model that ignores its old JSON block starts from the correct numbers and only changes what the new events require.
 - A display hook strips it from the chat before rendering — including while a reply is still streaming — so you never see the JSON.
 - The newest reply wins; keys missing from the latest block keep their previous value and show a small warning on the card. Deleting messages, swiping, editing, or switching chats recalculates naturally.
 

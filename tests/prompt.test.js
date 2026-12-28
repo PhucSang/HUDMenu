@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildHudPrompt } from '../src/prompt.js';
+import { buildHudPrompt, currentValuesOf } from '../src/prompt.js';
 
 test('buildHudPrompt returns an empty string when nothing is enabled', () => {
     assert.equal(buildHudPrompt([]), '');
@@ -52,4 +52,43 @@ test('buildHudPrompt strips nested fences from user text', () => {
         { key: 'a', label: 'A', prompt: 'Use ```code``` here', type: 'text', enabled: true },
     ]);
     assert.doesNotMatch(prompt.split('Trackers:')[1], /```/);
+});
+
+test('buildHudPrompt echoes current values so the AI carries them forward', () => {
+    const trackers = [
+        { key: 'hunger', label: 'Hunger', prompt: 'Track hunger.', type: 'number', display: 'bar', min: 0, max: 100, enabled: true },
+        {
+            key: 'bond_level', label: 'Bond Level', prompt: 'Track bonds.', type: 'subject', enabled: true,
+            subject: {
+                source: 'dynamic', names: [], keepReplies: 3,
+                main: { key: 'bond', label: 'Bond', min: 0, max: 20, color: '#4caf6e' },
+                meters: [{ key: 'spark', label: 'Spark', min: 0, max: 10, color: '#e88b3a' }],
+            },
+        },
+    ];
+    const prompt = buildHudPrompt(trackers, {
+        hunger: 42,
+        bond_level: {
+            subjects: [
+                { key: 'max', name: 'Max', values: { bond: 6, spark: 4 } },
+                { key: 'sam', name: 'Sam', values: { bond: null, spark: null } },
+            ],
+        },
+    });
+    assert.match(prompt, /Current values \(latest recorded state, carried from previous replies\):\n\{"hunger":42,"bond_level":\{"Max":\{"bond":6,"spark":4\}\}\}\n/);
+    assert.match(prompt, /Start each block from the Current values below\. Carry them forward/);
+    assert.match(prompt, /calculate it from the Current values/);
+    assert.doesNotMatch(prompt, /"Sam"/);
+});
+
+test('buildHudPrompt handles missing current values and plain text values', () => {
+    const numberPrompt = buildHudPrompt([{ key: 'a', label: 'A', prompt: 'x', type: 'number', enabled: true }], { a: null });
+    assert.match(numberPrompt, /Current values: none recorded yet\. Choose sensible starting values from the story\./);
+
+    const textPrompt = buildHudPrompt([{ key: 't', label: 'T', prompt: 'x', type: 'text', enabled: true }], { t: 'hello' });
+    assert.match(textPrompt, /Current values \(latest recorded state, carried from previous replies\):\n\{"t":"hello"\}/);
+
+    assert.deepEqual(currentValuesOf([{ key: 'a', type: 'number' }], { a: 0 }), { a: 0 });
+    assert.deepEqual(currentValuesOf([{ key: 'a', type: 'number' }], { a: null }), {});
+    assert.deepEqual(currentValuesOf([{ key: 'a', type: 'number' }], null), {});
 });

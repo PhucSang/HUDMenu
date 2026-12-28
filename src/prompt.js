@@ -68,12 +68,49 @@ function describeSubjects(tracker) {
 }
 
 /**
+ * Extracts the latest recorded values that can be echoed back to the AI.
+ * Subject trackers only include subjects that have at least one numeric bar.
+ * @param {object[]} trackers
+ * @param {Record<string, any> | null | undefined} values
+ */
+export function currentValuesOf(trackers, values) {
+    const result = {};
+    if (!values || typeof values !== 'object') return result;
+
+    for (const tracker of trackers) {
+        const value = values[tracker.key];
+        if (tracker.type === 'subject') {
+            const subjects = Array.isArray(value?.subjects) ? value.subjects : [];
+            const map = {};
+            for (const subject of subjects) {
+                const bars = {};
+                let hasAny = false;
+                for (const bar of barsOf(tracker)) {
+                    const num = subject?.values?.[bar.key];
+                    if (typeof num === 'number' && Number.isFinite(num)) {
+                        bars[bar.key] = num;
+                        hasAny = true;
+                    }
+                }
+                if (hasAny && subject?.name) map[subject.name] = bars;
+            }
+            if (Object.keys(map).length > 0) result[tracker.key] = map;
+        } else if (value !== null && value !== undefined) {
+            result[tracker.key] = value;
+        }
+    }
+
+    return result;
+}
+
+/**
  * Builds the text injected through setExtensionPrompt().
  * Returns an empty string when no tracker is enabled.
  * @param {object[]} trackers
+ * @param {Record<string, any>} [values] latest values from the chat, echoed back to the AI
  * @returns {string}
  */
-export function buildHudPrompt(trackers) {
+export function buildHudPrompt(trackers, values) {
     const enabled = (Array.isArray(trackers) ? trackers : []).filter(tracker => tracker && tracker.enabled !== false);
     if (enabled.length === 0) return '';
 
@@ -81,6 +118,8 @@ export function buildHudPrompt(trackers) {
     for (const tracker of enabled) {
         skeleton[tracker.key] = skeletonValue(tracker);
     }
+    const current = currentValuesOf(enabled, values);
+    const hasCurrent = Object.keys(current).length > 0;
 
     const lines = [];
     lines.push('[HUD Menu - hidden tracker]');
@@ -96,7 +135,16 @@ export function buildHudPrompt(trackers) {
     lines.push('- "number" keys: a plain JSON number (no quotes). "text" keys: a short string. "prose" keys: a longer string (use \\n for line breaks).');
     lines.push('- "subject" keys: an object whose keys are subject names; each subject value is an object of plain JSON numbers using the bars listed for that tracker.');
     lines.push('- Keep the JSON valid: double quotes, no comments, no trailing commas.');
+    lines.push('- Start each block from the Current values below. Carry them forward: keep every value that the latest events do not change, and never reset or reroll a value unless the story requires it.');
+    lines.push('- When a tracker\'s instructions involve a calculation (e.g. adding or subtracting when another value reaches a threshold), calculate it from the Current values.');
     lines.push('- Put nothing after the closing fence. Never mention the HUD, the JSON block, or these rules in the story, and do not mention the values as a list.');
+    lines.push('');
+    if (hasCurrent) {
+        lines.push('Current values (latest recorded state, carried from previous replies):');
+        lines.push(JSON.stringify(current));
+    } else {
+        lines.push('Current values: none recorded yet. Choose sensible starting values from the story.');
+    }
     lines.push('');
     lines.push('Trackers:');
 

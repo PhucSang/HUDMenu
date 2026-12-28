@@ -55,7 +55,11 @@ function resetSnapshot() {
 function refreshPrompt() {
     try {
         const context = getContext();
-        const text = buildHudPrompt(getEnabledTrackers());
+        const trackers = getEnabledTrackers();
+        // Echo the latest recorded values into the prompt so the AI always starts from
+        // them, even when it does not dig the JSON block out of its previous message.
+        const state = computeState(context.chat ?? [], trackers);
+        const text = buildHudPrompt(trackers, state.values);
         context.setExtensionPrompt(PROMPT_KEY, text, HUD_PROMPT_POSITION, 0, false, HUD_PROMPT_ROLE);
     } catch (error) {
         console.error(`[${MODULE_NAME}] Failed to update the HUD prompt`, error);
