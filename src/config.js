@@ -48,6 +48,7 @@ export const MAX_PROMPT_LENGTH = 8000;
 export const MAX_UNIT_LENGTH = 12;
 export const MAX_EMOJI_LENGTH = 16;
 export const MAX_TAB_NAME_LENGTH = 40;
+export const MAX_PROFILE_NAME_LENGTH = 60;
 export const MAX_KEY_LENGTH = 40;
 
 /** Uploaded icons are downscaled to this many pixels on the longest side. */
@@ -59,8 +60,9 @@ export const ICON_FILE_PREFIX = 'hud_menu_icon_';
 export const ICON_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif';
 
 export const DEFAULT_SETTINGS = Object.freeze({
-    version: 1,
-    tabs: [],
+    version: 2,
+    profiles: [],
+    activeProfileId: null,
     ui: {
         button: { x: null, y: null },
         buttonVisible: true,

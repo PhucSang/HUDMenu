@@ -17,6 +17,7 @@ import {
     MAX_KEY_LENGTH,
     MAX_KEEP_REPLIES,
     MAX_LABEL_LENGTH,
+    MAX_PROFILE_NAME_LENGTH,
     MAX_PROMPT_LENGTH,
     MAX_SUBJECTS,
     MAX_TAB_NAME_LENGTH,
@@ -352,31 +353,13 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
     };
 }
 
-/**
- * Repairs stored settings so older or partial data keeps working. Mutates and returns `raw`.
- * @param {any} raw
- */
-export function normalizeSettings(raw) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) raw = {};
-
-    raw.version = 1;
-
-    if (!raw.ui || typeof raw.ui !== 'object') raw.ui = {};
-    const button = raw.ui.button && typeof raw.ui.button === 'object' ? raw.ui.button : {};
-    raw.ui.button = {
-        x: Number.isFinite(button.x) ? button.x : null,
-        y: Number.isFinite(button.y) ? button.y : null,
-    };
-    raw.ui.buttonVisible = raw.ui.buttonVisible !== false;
-
-    const rawTabs = Array.isArray(raw.tabs) ? raw.tabs : [];
-    raw.tabs = [];
-
+function normalizeTabs(rawTabs) {
+    const tabs = [];
     const usedTabIds = new Set();
     const usedTrackerIds = new Set();
     const usedKeys = new Set();
 
-    for (const rawTab of rawTabs) {
+    for (const rawTab of Array.isArray(rawTabs) ? rawTabs : []) {
         if (!rawTab || typeof rawTab !== 'object') continue;
 
         let tabId = typeof rawTab.id === 'string' && rawTab.id ? rawTab.id : uid('tab');
@@ -416,10 +399,250 @@ export function normalizeSettings(raw) {
             if (rect) tab.layout[cardId] = rect;
         }
 
-        raw.tabs.push(tab);
+        tabs.push(tab);
     }
 
+    return tabs;
+}
+
+/**
+ * Repairs stored settings so older or partial data keeps working. Mutates and returns `raw`.
+ *
+ * Settings hold `profiles[]` (each with its own tabs, trackers and layout) plus
+ * `activeProfileId`. `settings.tabs` is exposed as a non-enumerable getter for the active
+ * profile so the rest of the extension and saved JSON stay simple.
+ * @param {any} raw
+ */
+export function normalizeSettings(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) raw = {};
+
+    raw.version = 2;
+
+    if (!raw.ui || typeof raw.ui !== 'object') raw.ui = {};
+    const button = raw.ui.button && typeof raw.ui.button === 'object' ? raw.ui.button : {};
+    raw.ui.button = {
+        x: Number.isFinite(button.x) ? button.x : null,
+        y: Number.isFinite(button.y) ? button.y : null,
+    };
+    raw.ui.buttonVisible = raw.ui.buttonVisible !== false;
+
+    const rawProfiles = Array.isArray(raw.profiles) ? raw.profiles : null;
+    const profiles = [];
+    const usedProfileIds = new Set();
+
+    if (rawProfiles) {
+        for (const rawProfile of rawProfiles) {
+            if (!rawProfile || typeof rawProfile !== 'object' || Array.isArray(rawProfile)) continue;
+            let id = typeof rawProfile.id === 'string' && rawProfile.id ? rawProfile.id : uid('pr');
+            while (usedProfileIds.has(id)) id = uid('pr');
+            usedProfileIds.add(id);
+            const rawName = typeof rawProfile.name === 'string' ? rawProfile.name.trim() : '';
+            profiles.push({
+                id,
+                name: (rawName || `Profile ${profiles.length + 1}`).slice(0, MAX_PROFILE_NAME_LENGTH),
+                tabs: normalizeTabs(rawProfile.tabs),
+            });
+        }
+    }
+
+    if (!rawProfiles) {
+        // Settings from the single-layout version kept their tabs at the top level.
+        const legacyTabs = normalizeTabs(raw.tabs);
+        if (legacyTabs.length > 0) {
+            let id = uid('pr');
+            while (usedProfileIds.has(id)) id = uid('pr');
+            profiles.push({ id, name: 'Default', tabs: legacyTabs });
+        }
+    }
+
+    // There is always at least one profile, even if it is blank.
+    if (profiles.length === 0) {
+        profiles.push({ id: uid('pr'), name: 'New Profile 1', tabs: [] });
+    }
+
+    raw.profiles = profiles;
+    if (!profiles.some(profile => profile.id === raw.activeProfileId)) {
+        raw.activeProfileId = profiles[0].id;
+    }
+
+    delete raw.tabs;
+    Object.defineProperty(raw, 'tabs', {
+        configurable: true,
+        enumerable: false,
+        get() {
+            const profile = getActiveProfile(raw);
+            return profile ? profile.tabs : [];
+        },
+    });
+
     return raw;
+}
+
+/**
+ * Returns the profile currently selected in settings.
+ * @param {object} settings
+ */
+export function getActiveProfile(settings) {
+    const profiles = Array.isArray(settings?.profiles) ? settings.profiles : [];
+    if (profiles.length === 0) return null;
+    return profiles.find(profile => profile.id === settings.activeProfileId) ?? profiles[0];
+}
+
+/**
+ * Tabs of the active profile.
+ * @param {object} settings
+ */
+export function activeTabs(settings) {
+    return getActiveProfile(settings)?.tabs ?? [];
+}
+
+function profileNamesLower(profiles, extraNames = []) {
+    const used = new Set();
+    for (const profile of profiles ?? []) {
+        if (profile && typeof profile.name === 'string') used.add(profile.name.trim().toLowerCase());
+    }
+    for (const name of extraNames) {
+        if (name) used.add(String(name).trim().toLowerCase());
+    }
+    return used;
+}
+
+/**
+ * Checks whether another profile already uses this name (case-insensitive).
+ * @param {object[]} profiles
+ * @param {string} name
+ * @param {string | null} excludeId
+ */
+export function profileNameExists(profiles, name, excludeId = null) {
+    const key = String(name ?? '').trim().toLowerCase();
+    if (!key) return false;
+    return (profiles ?? []).some(profile =>
+        profile && profile.id !== excludeId && String(profile.name ?? '').trim().toLowerCase() === key);
+}
+
+/**
+ * First free "New Profile N" name.
+ * @param {object[]} profiles
+ * @param {string[]} [extraNames]
+ */
+export function nextNewProfileName(profiles, extraNames = []) {
+    const used = profileNamesLower(profiles, extraNames);
+    for (let i = 1; i < 100000; i++) {
+        const name = `New Profile ${i}`;
+        if (!used.has(name.toLowerCase())) return name;
+    }
+    return `New Profile ${Date.now()}`;
+}
+
+/**
+ * First free "<source> Copy (N)" name.
+ * @param {object[]} profiles
+ * @param {string} sourceName
+ */
+export function nextCopyProfileName(profiles, sourceName) {
+    const used = profileNamesLower(profiles);
+    const base = String(sourceName ?? 'Profile').trim() || 'Profile';
+    for (let i = 1; i < 100000; i++) {
+        const name = `${base} Copy (${i})`;
+        if (!used.has(name.toLowerCase())) return name;
+    }
+    return `${base} Copy (${Date.now()})`;
+}
+
+/**
+ * Creates a blank profile and selects it.
+ * @param {object} settings
+ */
+export function createBlankProfile(settings) {
+    const profile = {
+        id: uid('pr'),
+        name: nextNewProfileName(settings.profiles),
+        tabs: [],
+    };
+    settings.profiles.push(profile);
+    settings.activeProfileId = profile.id;
+    return profile;
+}
+
+/**
+ * Copies the active profile (tabs, trackers and layout) into a new profile and selects it.
+ * @param {object} settings
+ */
+export function copyActiveProfile(settings) {
+    const source = getActiveProfile(settings);
+    if (!source) return null;
+    const profile = {
+        id: uid('pr'),
+        name: nextCopyProfileName(settings.profiles, source.name),
+        tabs: structuredClone(source.tabs),
+    };
+    settings.profiles.push(profile);
+    settings.activeProfileId = profile.id;
+    return profile;
+}
+
+/**
+ * Renames a profile. Returns false when the profile does not exist or the name is empty.
+ * @param {object} settings
+ * @param {string} profileId
+ * @param {string} name
+ */
+export function renameProfile(settings, profileId, name) {
+    const profile = (settings.profiles ?? []).find(item => item.id === profileId);
+    if (!profile) return false;
+    const clean = String(name ?? '').trim().slice(0, MAX_PROFILE_NAME_LENGTH);
+    if (!clean) return false;
+    profile.name = clean;
+    return true;
+}
+
+/**
+ * Deletes a profile. Deleting the last profile creates a blank one so one always exists.
+ * @param {object} settings
+ * @param {string} profileId
+ */
+export function deleteProfile(settings, profileId) {
+    const index = (settings.profiles ?? []).findIndex(item => item.id === profileId);
+    if (index === -1) return null;
+    const [removed] = settings.profiles.splice(index, 1);
+    let replacement = null;
+    if (settings.profiles.length === 0) {
+        replacement = {
+            id: uid('pr'),
+            name: nextNewProfileName([], [removed?.name]),
+            tabs: [],
+        };
+        settings.profiles.push(replacement);
+    }
+    if (!settings.profiles.some(profile => profile.id === settings.activeProfileId)) {
+        const fallback = replacement
+            ?? settings.profiles[Math.min(index, settings.profiles.length - 1)]
+            ?? settings.profiles[0];
+        settings.activeProfileId = fallback.id;
+    }
+    return { removed, replacement, activeProfile: getActiveProfile(settings) };
+}
+
+/**
+ * Every uploaded icon file referenced by any profile (tracker icons and field icons).
+ * @param {object} settings
+ */
+export function allIconPaths(settings) {
+    const paths = new Set();
+    const profiles = Array.isArray(settings?.profiles)
+        ? settings.profiles
+        : [{ tabs: settings?.tabs ?? [] }];
+    for (const profile of profiles) {
+        for (const tab of profile?.tabs ?? []) {
+            for (const item of tab?.items ?? []) {
+                if (typeof item?.iconPath === 'string' && item.iconPath) paths.add(item.iconPath);
+                for (const field of Array.isArray(item?.fields) ? item.fields : []) {
+                    if (typeof field?.iconPath === 'string' && field.iconPath) paths.add(field.iconPath);
+                }
+            }
+        }
+    }
+    return [...paths];
 }
 
 /**
@@ -446,7 +669,7 @@ export function saveSettings() {
  */
 export function allTrackers(settings) {
     const result = [];
-    for (const tab of settings?.tabs ?? []) {
+    for (const tab of activeTabs(settings)) {
         for (const item of tab.items ?? []) result.push(item);
     }
     return result;
@@ -458,7 +681,7 @@ export function allTrackers(settings) {
  */
 export function findTab(settings, tabId) {
     if (!tabId) return null;
-    return (settings?.tabs ?? []).find(tab => tab.id === tabId) ?? null;
+    return activeTabs(settings).find(tab => tab.id === tabId) ?? null;
 }
 
 /**
@@ -467,7 +690,7 @@ export function findTab(settings, tabId) {
  * @returns {{ tab: object, tracker: object, index: number } | null}
  */
 export function findTracker(settings, trackerId) {
-    for (const tab of settings?.tabs ?? []) {
+    for (const tab of activeTabs(settings)) {
         const index = (tab.items ?? []).findIndex(item => item.id === trackerId);
         if (index !== -1) return { tab, tracker: tab.items[index], index };
     }

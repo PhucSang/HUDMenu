@@ -3,7 +3,8 @@
 A mobile-first UI extension for [SillyTavern](https://github.com/SillyTavern/SillyTavern) (tested with 1.20.x). It adds a draggable floating button that opens a full-screen HUD: horizontal tabs with cards that show values your AI is asked to track — HP, mood, location, inner thoughts, whatever you define.
 
 - **Read-only main page** — cards only, so accidental taps can't change anything. Editing happens in a separate Settings page, and card arrangement only changes in an explicit *Customize layout* mode.
-- **You define the trackers** — tabs and trackers are global (shared by every chat and character), each with a name, a prompt, a data type, and an optional icon.
+- **Profiles** — every profile is a save file for a whole HUD Menu: its own tabs, trackers and card layout. Switch between profiles from Settings, and create, rename, copy or delete them there. All profiles are shared by every chat and character.
+- **You define the trackers** — each profile holds its own tabs and trackers, each with a name, a prompt, a data type, and an optional icon.
 - **Two data types** — **Text** (free-form text of any length) or **Progress bar** (one or more bars for a single value, or one card per subject with a fixed list of names or subjects discovered from the story).
 - **Hidden JSON contract** — every AI reply ends with an invisible fenced JSON block that SillyTavern never shows in chat. The HUD parses it and updates the cards.
 
@@ -24,6 +25,17 @@ SillyTavern clones it as `third-party/HUDMenu`. Then reload the page. Works with
 3. Go back to the main page and chat normally. After the AI's next reply the cards fill in.
 
 **Floating button**: drag it anywhere; the position is remembered. Settings → *Floating button* can hide it (use `/hud` to open the menu while it is hidden) and reset its position.
+
+### Profiles
+
+Settings → **Profile** has a dropdown to choose the active profile and four buttons next to it:
+
+- **Create** (+) adds a new blank profile (`New Profile 1`, `New Profile 2`, …) with no tabs or trackers and selects it.
+- **Rename** (pen) renames the selected profile.
+- **Copy** (copy) duplicates the selected profile — every tab, tracker and saved card layout is copied — into a new profile named `<name> Copy (1)`, `<name> Copy (2)`, … (the first free number, so names never collide).
+- **Delete** (trash) asks for confirmation and removes the selected profile. If it was the only profile, a blank profile takes its place (named `New Profile 1`, or the next free number), so there is always at least one profile.
+
+Each profile's tabs, trackers and layout are independent: switching the dropdown changes the HUD, the layout and the prompt sent to the AI. Settings from older versions (before profiles) are moved into a profile named **Default** automatically.
 
 ### Tabs and trackers
 
@@ -107,7 +119,7 @@ Each turn, SillyTavern inserts an invisible instruction asking the AI to append 
 ### Notes and limitations
 
 - The hidden block is still plain text in the message: it is visible in the **message edit box**, and inside the chat's `.jsonl` file on disk.
-- Uploaded icons (tracker icons and field icons) are saved via SillyTavern's file API into your own user files (`/user/files/...`); they are deleted again when you replace or remove the icon, delete the field/tracker, or clean the extension's data. Nothing is sent anywhere else, and no API keys are used.
+- Uploaded icons (tracker icons and field icons) are saved via SillyTavern's file API into your own user files (`/user/files/...`); they are deleted again when you replace or remove the icon, delete the field/tracker/profile that used it, or clean the extension's data (copied profiles share the same icon files, so a file is only removed once no profile references it). Nothing is sent anywhere else, and no API keys are used.
 - All tracker/tab configuration lives in SillyTavern's own settings store (`extensionSettings.hud_menu`) and is saved with your normal settings.
 - Disabling the extension removes the button, the prompt and the UI. The display hook itself can only be dropped by reloading the page (SillyTavern reloads when extensions are toggled).
 

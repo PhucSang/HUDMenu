@@ -7,19 +7,27 @@ import {
     MAX_FIELDS,
     MAX_KEEP_REPLIES,
     MAX_LABEL_LENGTH,
+    MAX_PROFILE_NAME_LENGTH,
     MAX_SUBJECTS,
     MAX_TAB_NAME_LENGTH,
     METER_COLORS,
     MODULE_NAME,
 } from './config.js';
 import {
+    allIconPaths,
+    copyActiveProfile,
+    createBlankProfile,
     createTab,
     createTracker,
+    deleteProfile,
     findTab,
     findTracker,
+    getActiveProfile,
     getSettings,
     isKeyTaken,
     isValidKey,
+    profileNameExists,
+    renameProfile,
     saveSettings,
     slugify,
     uid,
@@ -130,6 +138,7 @@ export function createHudUI(root, options = {}) {
     let editingTabId = null;
     let sheet = null;
     let confirmResolve = null;
+    let profileRenamingId = null;
     let suppressClick = false;
     let drag = null;
     let layoutEditing = false;
@@ -158,6 +167,19 @@ export function createHudUI(root, options = {}) {
         saveSettings();
         options.onTrackersChanged?.();
         options.requestRecompute?.();
+    }
+
+    /**
+     * Deletes uploaded icon files that no profile references anymore.
+     * @param {string[]} paths
+     */
+    function releaseIconPaths(paths) {
+        const candidates = (paths ?? []).filter(Boolean);
+        if (candidates.length === 0) return;
+        const stillUsed = new Set(allIconPaths(getSettings()));
+        for (const path of new Set(candidates)) {
+            if (!stillUsed.has(path)) deleteIconFile(path);
+        }
     }
 
     function isOpen() {
@@ -782,6 +804,8 @@ export function createHudUI(root, options = {}) {
 
     function renderSettings() {
         const settings = getSettings();
+        renderProfileSelect(settings);
+
         const list = byId('hud_menu_settings_tabs');
         list.replaceChildren();
 
@@ -813,6 +837,130 @@ export function createHudUI(root, options = {}) {
         }
 
         byId('hud_menu_show_fab').checked = settings.ui.buttonVisible !== false;
+    }
+
+    /* ---------- Profiles ---------- */
+
+    function renderProfileSelect(settings) {
+        const select = byId('hud_menu_profile_select');
+        if (!select) return;
+        const active = getActiveProfile(settings);
+        select.replaceChildren();
+        for (const profile of settings.profiles) {
+            const option = document.createElement('option');
+            option.value = profile.id;
+            option.textContent = profile.name;
+            select.append(option);
+        }
+        if (active) select.value = active.id;
+    }
+
+    function resetProfileState() {
+        cancelLayoutDrag();
+        if (sheet) closeTrackerSheet();
+        closeProfileRenameDialog();
+        layoutEditing = false;
+        editingTabId = null;
+        activeTabId = null;
+    }
+
+    function afterProfileChange(message) {
+        resetProfileState();
+        renderSettings();
+        options.onTrackersChanged?.();
+        options.requestRecompute?.();
+        if (message) notify('success', message);
+    }
+
+    function switchProfile(profileId) {
+        const settings = getSettings();
+        if (!settings.profiles.some(profile => profile.id === profileId)) return;
+        if (settings.activeProfileId === profileId) return;
+        settings.activeProfileId = profileId;
+        saveSettings();
+        afterProfileChange();
+    }
+
+    function createProfile() {
+        const settings = getSettings();
+        createBlankProfile(settings);
+        saveSettings();
+        afterProfileChange('Profile created');
+    }
+
+    function copyProfile() {
+        const settings = getSettings();
+        const profile = copyActiveProfile(settings);
+        if (!profile) return;
+        saveSettings();
+        afterProfileChange(`Copied to "${profile.name}"`);
+    }
+
+    function openProfileRenameDialog() {
+        const settings = getSettings();
+        const profile = getActiveProfile(settings);
+        if (!profile) return;
+        profileRenamingId = profile.id;
+        const input = byId('hud_menu_profile_name_input');
+        if (!input) return;
+        input.value = profile.name;
+        showError(byId('hud_menu_profile_error'), '');
+        setHidden(byId('hud_menu_profile_dialog'), false);
+        input.focus();
+        input.select?.();
+    }
+
+    function closeProfileRenameDialog() {
+        profileRenamingId = null;
+        setHidden(byId('hud_menu_profile_dialog'), true);
+    }
+
+    function saveProfileRename() {
+        if (!profileRenamingId) return;
+        const settings = getSettings();
+        const input = byId('hud_menu_profile_name_input');
+        const name = (input?.value ?? '').trim().slice(0, MAX_PROFILE_NAME_LENGTH);
+        if (!name) {
+            showError(byId('hud_menu_profile_error'), 'Name is required.');
+            return;
+        }
+        if (profileNameExists(settings.profiles, name, profileRenamingId)) {
+            showError(byId('hud_menu_profile_error'), 'A profile with this name already exists.');
+            return;
+        }
+        if (!renameProfile(settings, profileRenamingId, name)) {
+            showError(byId('hud_menu_profile_error'), 'This profile no longer exists.');
+            return;
+        }
+        saveSettings();
+        closeProfileRenameDialog();
+        renderSettings();
+        notify('success', 'Profile renamed');
+    }
+
+    async function deleteActiveProfile() {
+        const initial = getSettings();
+        const profile = getActiveProfile(initial);
+        if (!profile) return;
+        const profileCount = initial.profiles.length;
+        const tabCount = profile.tabs.length;
+        const ok = await confirmDialog({
+            title: 'Delete profile?',
+            text: profileCount <= 1
+                ? `Delete "${profile.name}"? It is your only profile, so a blank profile will take its place.`
+                : `Delete "${profile.name}"${tabCount > 0 ? ` and its ${tabCount} tab${tabCount === 1 ? '' : 's'}` : ''}?`,
+            confirmLabel: 'Delete profile',
+        });
+        if (!ok) return;
+
+        const settings = getSettings();
+        const target = settings.profiles.find(item => item.id === profile.id);
+        if (!target) return;
+        const stalePaths = target.tabs.flatMap(tab => (tab.items ?? []).flatMap(item => iconPathsOf(item)));
+        deleteProfile(settings, profile.id);
+        saveSettings();
+        releaseIconPaths(stalePaths);
+        afterProfileChange('Profile deleted');
     }
 
     /* ---------- Tab editor ---------- */
@@ -945,7 +1093,7 @@ export function createHudUI(root, options = {}) {
         if (activeTabId === tab.id) activeTabId = settings.tabs[0]?.id ?? null;
         editingTabId = null;
         saveSettings();
-        for (const path of iconPaths) deleteIconFile(path);
+        releaseIconPaths(iconPaths);
         commitTrackerChange();
         notify('success', 'Tab deleted');
         setView('settings');
@@ -966,7 +1114,7 @@ export function createHudUI(root, options = {}) {
         const iconPaths = iconPathsOf(found.tracker);
         found.tab.items.splice(found.index, 1);
         saveSettings();
-        for (const path of iconPaths) deleteIconFile(path);
+        releaseIconPaths(iconPaths);
         commitTrackerChange();
         renderTabEditorTrackers();
         notify('success', 'Tracker deleted');
@@ -1015,6 +1163,7 @@ export function createHudUI(root, options = {}) {
 
     function closeOverlay() {
         if (sheet) closeTrackerSheet();
+        closeProfileRenameDialog();
         cancelLayoutDrag();
         layoutEditing = false;
         byId('hud_menu_overlay').classList.add('hud-menu-hidden');
@@ -1560,11 +1709,13 @@ export function createHudUI(root, options = {}) {
 
         const oldIconPath = currentSheet.originalIconPath;
         const newFieldIconPaths = new Set(fieldsData.map(field => field.iconPath).filter(Boolean));
-        saveSettings();
-        if (oldIconPath && oldIconPath !== iconPath) deleteIconFile(oldIconPath);
+        const staleIconPaths = [];
+        if (oldIconPath && oldIconPath !== iconPath) staleIconPaths.push(oldIconPath);
         for (const oldPath of currentSheet.originalFieldIconPaths ?? []) {
-            if (!newFieldIconPaths.has(oldPath)) deleteIconFile(oldPath);
+            if (!newFieldIconPaths.has(oldPath)) staleIconPaths.push(oldPath);
         }
+        saveSettings();
+        releaseIconPaths(staleIconPaths);
         closeTrackerSheet();
         commitTrackerChange();
         renderTabEditorTrackers();
@@ -1747,6 +1898,20 @@ export function createHudUI(root, options = {}) {
             settings.ui.buttonVisible = Boolean(event.target.checked);
             saveSettings();
             applyFabPosition();
+        });
+
+        // Profiles
+        on('hud_menu_profile_select', 'change', (event) => switchProfile(event.target.value));
+        on('hud_menu_profile_create', 'click', () => createProfile());
+        on('hud_menu_profile_rename', 'click', () => openProfileRenameDialog());
+        on('hud_menu_profile_copy', 'click', () => copyProfile());
+        on('hud_menu_profile_delete', 'click', () => deleteActiveProfile());
+        on('hud_menu_profile_cancel', 'click', () => closeProfileRenameDialog());
+        on('hud_menu_profile_save', 'click', () => saveProfileRename());
+        on('hud_menu_profile_name_input', 'keydown', (event) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            saveProfileRename();
         });
         on('hud_menu_reset_fab', 'click', () => {
             const settings = getSettings();
@@ -1943,6 +2108,11 @@ export function createHudUI(root, options = {}) {
             if (event.key !== 'Escape' || !isOpen()) return;
             if (!byId('hud_menu_confirm').classList.contains('hud-menu-hidden')) {
                 settleConfirm(false);
+                event.preventDefault();
+                return;
+            }
+            if (!byId('hud_menu_profile_dialog').classList.contains('hud-menu-hidden')) {
+                closeProfileRenameDialog();
                 event.preventDefault();
                 return;
             }

@@ -6,7 +6,7 @@ import {
     PROMPT_KEY,
     TEMPLATE_ID,
 } from './src/config.js';
-import { allTrackers, getSettings } from './src/store.js';
+import { allIconPaths, allTrackers, getSettings, normalizeSettings } from './src/store.js';
 import { buildHudPrompt } from './src/prompt.js';
 import { computeState, createEmptyState } from './src/state.js';
 import { stripHudBlocks } from './src/parser.js';
@@ -208,12 +208,7 @@ export async function onClean() {
     try {
         const context = getContext();
         const stored = context.extensionSettings?.[MODULE_NAME];
-        const iconPaths = [];
-        for (const tab of stored?.tabs ?? []) {
-            for (const item of tab?.items ?? []) {
-                if (item?.iconPath) iconPaths.push(item.iconPath);
-            }
-        }
+        const iconPaths = stored ? allIconPaths(normalizeSettings(stored)) : [];
         await Promise.allSettled(iconPaths.map(path => deleteIconFile(path)));
         if (context.extensionSettings) delete context.extensionSettings[MODULE_NAME];
         context.saveSettingsDebounced?.();

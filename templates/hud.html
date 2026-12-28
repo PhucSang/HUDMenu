@@ -36,6 +36,27 @@
             <div id="hud_menu_settings" class="hud-menu-page hud-menu-hidden">
                 <div class="hud-menu-scroll">
                     <div class="hud-menu-section">
+                        <div class="hud-menu-section-title">Profile</div>
+                        <div class="hud-menu-profile-row">
+                            <select id="hud_menu_profile_select" class="hud-menu-profile-select" aria-label="Profile"></select>
+                            <div class="hud-menu-profile-actions">
+                                <button id="hud_menu_profile_create" class="hud-menu-icon-btn interactable" type="button" title="Create profile" aria-label="Create profile">
+                                    <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                                </button>
+                                <button id="hud_menu_profile_rename" class="hud-menu-icon-btn interactable" type="button" title="Rename profile" aria-label="Rename profile">
+                                    <i class="fa-solid fa-pen" aria-hidden="true"></i>
+                                </button>
+                                <button id="hud_menu_profile_copy" class="hud-menu-icon-btn interactable" type="button" title="Copy profile" aria-label="Copy profile">
+                                    <i class="fa-solid fa-copy" aria-hidden="true"></i>
+                                </button>
+                                <button id="hud_menu_profile_delete" class="hud-menu-icon-btn interactable" type="button" title="Delete profile" aria-label="Delete profile">
+                                    <i class="fa-solid fa-trash" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="hud-menu-hint">Each profile keeps its own tabs, trackers and card layout.</div>
+                    </div>
+                    <div class="hud-menu-section">
                         <div class="hud-menu-section-title">Tabs</div>
                         <div id="hud_menu_settings_tabs" class="hud-menu-list"></div>
                         <button id="hud_menu_add_tab" class="hud-menu-btn hud-menu-btn-primary interactable" type="button">
@@ -51,7 +72,7 @@
                         <button id="hud_menu_reset_fab" class="hud-menu-btn interactable" type="button">Reset button position</button>
                         <div class="hud-menu-hint">When the button is hidden, type /hud in the chat to open this menu.</div>
                     </div>
-                    <div class="hud-menu-hint">Trackers are shared by every chat and character.</div>
+                    <div class="hud-menu-hint">Profiles, tabs and trackers are shared by every chat and character.</div>
                 </div>
             </div>
 
@@ -196,6 +217,18 @@
             <div class="hud-menu-row">
                 <button id="hud_menu_confirm_cancel" class="hud-menu-btn interactable" type="button">Cancel</button>
                 <button id="hud_menu_confirm_ok" class="hud-menu-btn hud-menu-btn-danger interactable" type="button">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="hud_menu_profile_dialog" class="hud-menu-confirm hud-menu-hidden" role="dialog" aria-modal="true" aria-label="Rename profile">
+        <div class="hud-menu-confirm-box">
+            <h3>Rename profile</h3>
+            <input id="hud_menu_profile_name_input" type="text" maxlength="60" autocomplete="off" placeholder="Profile name">
+            <div id="hud_menu_profile_error" class="hud-menu-error hud-menu-hidden"></div>
+            <div class="hud-menu-row">
+                <button id="hud_menu_profile_cancel" class="hud-menu-btn interactable" type="button">Cancel</button>
+                <button id="hud_menu_profile_save" class="hud-menu-btn hud-menu-btn-primary interactable" type="button">Save</button>
             </div>
         </div>
     </div>
