@@ -121,11 +121,12 @@ test('normalizeSettings migrates legacy subject trackers into bar trackers', () 
     assert.equal(tracker.bars[3].color, '#e05252');
     assert.equal(tracker.bars[4].color, '#9b6ef3');
 
-    // Layout entries for subject cards survive; entries for unknown trackers are dropped.
+    // Legacy grid layout entries are migrated to pixels for subject cards; unknown trackers are dropped.
     assert.deepEqual(settings.tabs[0].layout, {
-        'tr_bond::max': { x: 0, y: 0, w: 3, h: 2 },
-        'tr_bond::laura': { x: 3, y: 0, w: 3, h: 2 },
+        'tr_bond::max': { x: 0, y: 0, w: 175, h: 202 },
+        'tr_bond::laura': { x: 185, y: 0, w: 175, h: 202 },
     });
+    assert.equal(settings.tabs[0].layoutWidth, 360);
 
     // A legacy fixed source without names falls back to dynamic and keeps the old default.
     const noNames = normalizeSettings({
@@ -176,7 +177,7 @@ test('normalizeSettings repairs new bar tracker bars and optional subject limits
     assert.deepEqual(other.bars, [{ key: 'hp', label: 'HP', min: 0, max: 100, color: '#4f8ff7' }]);
 });
 
-test('normalizeSettings keeps valid layout rectangles and repairs the rest', () => {
+test('normalizeSettings migrates old grid layouts and keeps pixel layouts', () => {
     const settings = normalizeSettings({
         tabs: [
             {
@@ -192,10 +193,24 @@ test('normalizeSettings keeps valid layout rectangles and repairs the rest', () 
                     ghost: { x: 0, y: 3, w: 6, h: 1 },
                 },
             },
-            { id: 'tab_2', name: 'No layout', items: [] },
+            {
+                id: 'tab_2',
+                name: 'Freeform',
+                items: [{ id: 'c', key: 'mood', label: 'Mood', type: 'text' }],
+                layoutWidth: 414,
+                layout: {
+                    c: { x: 12.4, y: 80, w: 300, h: 150 },
+                    bad: { x: 'nope', y: 0, w: 100, h: 100 },
+                },
+            },
+            { id: 'tab_3', name: 'No layout', items: [] },
         ],
     });
 
-    assert.deepEqual(settings.tabs[0].layout, { a: { x: 0, y: 0, w: 3, h: 1 } });
-    assert.deepEqual(settings.tabs[1].layout, {});
+    assert.deepEqual(settings.tabs[0].layout, { a: { x: 0, y: 0, w: 175, h: 96 } });
+    assert.equal(settings.tabs[0].layoutWidth, 360);
+    assert.deepEqual(settings.tabs[1].layout, { c: { x: 12, y: 80, w: 300, h: 150 } });
+    assert.equal(settings.tabs[1].layoutWidth, 414);
+    assert.deepEqual(settings.tabs[2].layout, {});
+    assert.equal(settings.tabs[2].layoutWidth, 360);
 });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { defaultSpan } from '../src/layout.js';
+import { defaultSize } from '../src/layout.js';
 import { buildHudPrompt, currentValuesOf } from '../src/prompt.js';
 import { computeState } from '../src/state.js';
 import { normalizeSettings } from '../src/store.js';
@@ -60,14 +60,14 @@ test('normalizeSettings normalizes text group fields and fills legacy text track
     const [world, old, bar] = settings.tabs[0].items;
     assert.equal(world.type, 'text');
     assert.deepEqual(world.fields, [
-        { key: 'clock', label: 'Time' },
-        { key: 'field_2', label: 'Field 2' },
-        { key: 'location', label: 'Location' },
-        { key: 'location_2', label: 'location' },
-        { key: 'field_5', label: 'Field 5' },
+        { key: 'clock', label: 'Time', emoji: '', iconPath: '' },
+        { key: 'field_2', label: 'Field 2', emoji: '', iconPath: '' },
+        { key: 'location', label: 'Location', emoji: '', iconPath: '' },
+        { key: 'location_2', label: 'location', emoji: '', iconPath: '' },
+        { key: 'field_5', label: 'Field 5', emoji: '', iconPath: '' },
     ]);
 
-    assert.deepEqual(old.fields, [{ key: 'value', label: 'Value' }]);
+    assert.deepEqual(old.fields, [{ key: 'value', label: 'Value', emoji: '', iconPath: '' }]);
     assert.deepEqual(bar.fields, []);
 });
 
@@ -146,9 +146,34 @@ test('currentValuesOf handles text groups and skips empty groups', () => {
     );
 });
 
-test('defaultSpan gives text groups room for their field count', () => {
-    assert.deepEqual(defaultSpan({ type: 'text', fieldCount: 1 }), { w: 6, h: 2 });
-    assert.deepEqual(defaultSpan({ type: 'text', fieldCount: 3 }), { w: 6, h: 2 });
-    assert.deepEqual(defaultSpan({ type: 'text', fieldCount: 4 }), { w: 6, h: 3 });
-    assert.deepEqual(defaultSpan({ type: 'text', fieldCount: 6 }), { w: 6, h: 4 });
+test('defaultSize gives text groups room for their field count', () => {
+    assert.deepEqual(defaultSize({ type: 'text', fieldCount: 1 }), { w: 360, h: 202 });
+    assert.deepEqual(defaultSize({ type: 'text', fieldCount: 3 }), { w: 360, h: 202 });
+    assert.deepEqual(defaultSize({ type: 'text', fieldCount: 4 }), { w: 360, h: 308 });
+    assert.deepEqual(defaultSize({ type: 'text', fieldCount: 6 }), { w: 360, h: 414 });
+});
+
+test('normalizeSettings keeps text field emoji and uploaded icon paths', () => {
+    const settings = normalizeSettings({
+        tabs: [{
+            id: 'tab_1',
+            name: 'World',
+            items: [{
+                key: 'world_status',
+                label: 'World Status',
+                prompt: 'Track the world.',
+                type: 'text',
+                fields: [
+                    { label: 'Time', emoji: '🕐', iconPath: '/user/images/ignored.png' },
+                    { label: 'Location', iconPath: '/user/images/loc.png' },
+                    { label: 'Weather', emoji: '  ☀️  ' },
+                ],
+            }],
+        }],
+    });
+    assert.deepEqual(settings.tabs[0].items[0].fields, [
+        { key: 'time', label: 'Time', emoji: '🕐', iconPath: '' },
+        { key: 'location', label: 'Location', emoji: '', iconPath: '/user/images/loc.png' },
+        { key: 'weather', label: 'Weather', emoji: '☀️', iconPath: '' },
+    ]);
 });

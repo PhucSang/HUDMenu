@@ -34,7 +34,7 @@ A **tab** has a name and an optional emoji. A **tracker** has:
 | Name | Also used to suggest the JSON key (editable under *Advanced*) |
 | Prompt | What to track, how values change, and how long/format text should be; `{{char}}` and `{{user}}` macros work |
 | Data type | `Text` (one value, or a group of labelled fields in one card) or `Progress bar` (one or more bars with label, min, max and color) |
-| Icon | Emoji, or an uploaded image — resized to ≤128 px and stored as a file in your SillyTavern user files |
+| Icon | Emoji, or an uploaded image — resized to ≤128 px and stored as a file in your SillyTavern user files (each field of a Text group can also have its own icon) |
 
 Enable switches decide which trackers are actually sent to the AI; disabled ones stay configured but are excluded from the prompt and hidden from the HUD.
 
@@ -42,7 +42,7 @@ Enable switches decide which trackers are actually sent to the AI; disabled ones
 
 A **Text** tracker stores text with no length limit — use it for a short value like a mood, a paragraph of inner thoughts, a number written as text (e.g. money), or anything else. The prompt decides what to write and how long it should be.
 
-A Text tracker can also group **several values in one card**: the tracker name becomes the group title (e.g. *World Status*) and each field is a labelled row inside that same block. Every tracker keeps its own icon. Add fields under **Fields → Add field** in the tracker editor; the prompt describes what each field should contain. With one field the AI returns a plain JSON string (unchanged from before); with two or more fields it returns an object keyed by the field keys:
+A Text tracker can also group **several values in one card**: the tracker name becomes the group title (e.g. *World Status*) and each field is a labelled row inside that same block. Every tracker keeps its own icon, and when there are two or more fields each field can also have its own icon (emoji or uploaded image) shown next to its label. Add fields under **Fields → Add field** in the tracker editor; the prompt describes what each field should contain. With one field the AI returns a plain JSON string (unchanged from before); with two or more fields it returns an object keyed by the field keys:
 
 ````
 ```hud-menu
@@ -79,14 +79,15 @@ Older settings are migrated automatically: `number` with display *value*, `text`
 
 ### Customizing the layout
 
-The main page is a 6-column grid. Tap **Customize layout** above the cards to rearrange the current tab:
+Cards are placed freely on a pixel canvas. Tap **Customize layout** above the cards to rearrange the current tab:
 
-- Drag a card to move it to another cell (e.g. put Money and Energy side by side).
-- Drag the striped corner grip to resize a card in grid cells.
-- Cards snap to the grid and can't overlap — dropping onto an occupied cell snaps back.
+- Drag a card to move it anywhere; it follows your finger continuously instead of snapping to cells.
+- Drag the striped corner grip to resize a card freely in both width and height — as large or small as you want.
+- Cards can't overlap — dropping onto another card snaps back.
+- Every card body scrolls on both axes, so a fixed-size card keeps its size and shows vertical/horizontal scrollbars when its content is larger instead of cutting it off.
 - **Reset** returns the tab to the default layout, **Done** (or `Esc`) leaves layout mode.
 
-The layout is saved per tab in your settings, so each tab can have its own arrangement. New trackers start full-width (subject cards half-width) and can be moved or resized afterwards; disabled or deleted trackers don't affect the grid.
+The layout is saved per tab in your settings, so each tab can have its own arrangement. New trackers start full-width (subject cards half-width) at sensible heights and can be moved or resized afterwards; disabled or deleted trackers don't affect the saved layout. Layouts from the older 6-column grid are converted automatically, and horizontal positions scale to different screen widths or phone rotation.
 
 ### How tracking works
 
@@ -106,7 +107,7 @@ Each turn, SillyTavern inserts an invisible instruction asking the AI to append 
 ### Notes and limitations
 
 - The hidden block is still plain text in the message: it is visible in the **message edit box**, and inside the chat's `.jsonl` file on disk.
-- Uploaded icons are saved via SillyTavern's file API into your own user files (`/user/files/...`); they are deleted again when you replace or remove the icon, or clean the extension's data. Nothing is sent anywhere else, and no API keys are used.
+- Uploaded icons (tracker icons and field icons) are saved via SillyTavern's file API into your own user files (`/user/files/...`); they are deleted again when you replace or remove the icon, delete the field/tracker, or clean the extension's data. Nothing is sent anywhere else, and no API keys are used.
 - All tracker/tab configuration lives in SillyTavern's own settings store (`extensionSettings.hud_menu`) and is saved with your normal settings.
 - Disabling the extension removes the button, the prompt and the UI. The display hook itself can only be dropped by reloading the page (SillyTavern reloads when extensions are toggled).
 

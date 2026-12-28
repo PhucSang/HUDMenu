@@ -1,4 +1,9 @@
-import { sanitizeRect } from './layout.js';
+import {
+    REFERENCE_LAYOUT_WIDTH,
+    legacyGridRectToPx,
+    sanitizeLayoutWidth,
+    sanitizeRect,
+} from './layout.js';
 import { cardBaseId, cleanSubjectName, subjectNameKey } from './subjects.js';
 import {
     DEFAULT_BAR_COLOR,
@@ -290,12 +295,19 @@ export function normalizeTextFields(raw) {
             let key = isValidKey(rawField.key) ? rawField.key : slugify(label);
             key = makeUniqueKey(key, usedKeys);
             usedKeys.add(key);
-            fields.push({ key, label });
+            const emoji = typeof rawField.emoji === 'string' ? rawField.emoji.trim().slice(0, MAX_EMOJI_LENGTH) : '';
+            const iconPath = typeof rawField.iconPath === 'string' ? rawField.iconPath : '';
+            fields.push({
+                key,
+                label,
+                emoji,
+                iconPath: emoji ? '' : iconPath,
+            });
             if (fields.length >= MAX_FIELDS) break;
         }
     }
 
-    if (fields.length === 0) return [{ key: 'value', label: 'Value' }];
+    if (fields.length === 0) return [{ key: 'value', label: 'Value', emoji: '', iconPath: '' }];
     return fields;
 }
 
@@ -379,6 +391,7 @@ export function normalizeSettings(raw) {
             icon: typeof rawTab.icon === 'string' ? rawTab.icon.slice(0, MAX_EMOJI_LENGTH) : '',
             items: [],
             layout: {},
+            layoutWidth: REFERENCE_LAYOUT_WIDTH,
         };
 
         const rawItems = Array.isArray(rawTab.items) ? rawTab.items : [];
@@ -390,11 +403,16 @@ export function normalizeSettings(raw) {
         const rawLayout = rawTab.layout && typeof rawTab.layout === 'object' && !Array.isArray(rawTab.layout)
             ? rawTab.layout
             : {};
+        // Layouts saved without a layoutWidth came from the old 6-column grid.
+        const hasPixelLayout = Number.isFinite(Number(rawTab.layoutWidth)) && Number(rawTab.layoutWidth) > 0;
+        tab.layoutWidth = hasPixelLayout
+            ? sanitizeLayoutWidth(rawTab.layoutWidth)
+            : REFERENCE_LAYOUT_WIDTH;
         const trackerIds = new Set(tab.items.map(item => item.id));
         tab.layout = {};
         for (const [cardId, rawRect] of Object.entries(rawLayout)) {
             if (!trackerIds.has(cardBaseId(cardId))) continue;
-            const rect = sanitizeRect(rawRect);
+            const rect = hasPixelLayout ? sanitizeRect(rawRect) : legacyGridRectToPx(rawRect);
             if (rect) tab.layout[cardId] = rect;
         }
 
@@ -488,5 +506,6 @@ export function createTab(name, icon = '') {
         icon: String(icon ?? '').slice(0, MAX_EMOJI_LENGTH),
         items: [],
         layout: {},
+        layoutWidth: REFERENCE_LAYOUT_WIDTH,
     };
 }

@@ -1,6 +1,7 @@
 import {
     DEFAULT_BAR_COLOR,
     DEFAULT_BAR_MAX,
+    ICON_ACCEPT,
     MAX_BARS,
     MAX_EMOJI_LENGTH,
     MAX_FIELDS,
@@ -24,7 +25,15 @@ import {
     uid,
 } from './store.js';
 import { deleteIconFile, prepareIconFile, uploadIconFile } from './icons.js';
-import { GRID_COLUMNS, GRID_ROW_HEIGHT, MAX_CARD_ROWS, canPlace, resolveLayout, sanitizeRect } from './layout.js';
+import {
+    MAX_CARD_HEIGHT,
+    MIN_CARD_HEIGHT,
+    MIN_CARD_WIDTH,
+    REFERENCE_LAYOUT_WIDTH,
+    canPlace,
+    resolveLayout,
+    sanitizeRect,
+} from './layout.js';
 import { cardBaseId, cleanSubjectName, subjectCardId, subjectNameKey } from './subjects.js';
 
 const EMPTY_SNAPSHOT = { values: {}, warnings: {}, lastReplyStatus: 'no_reply' };
@@ -47,7 +56,16 @@ function barsOf(tracker) {
 function fieldsOf(tracker) {
     const list = (Array.isArray(tracker?.fields) ? tracker.fields : [])
         .filter(field => field && typeof field === 'object' && typeof field.key === 'string' && field.key);
-    return list.length > 0 ? list : [{ key: 'value', label: 'Value' }];
+    return list.length > 0 ? list : [{ key: 'value', label: 'Value', emoji: '', iconPath: '' }];
+}
+
+function iconPathsOf(tracker) {
+    const paths = [];
+    if (typeof tracker?.iconPath === 'string' && tracker.iconPath) paths.push(tracker.iconPath);
+    for (const field of Array.isArray(tracker?.fields) ? tracker.fields : []) {
+        if (field && typeof field.iconPath === 'string' && field.iconPath) paths.push(field.iconPath);
+    }
+    return paths;
 }
 
 function subjectSourceOf(tracker) {
@@ -190,7 +208,19 @@ export function createHudUI(root, options = {}) {
             const wrap = make('div', 'hud-menu-text-fields');
             for (const field of fields) {
                 const row = make('div', 'hud-menu-text-field');
-                row.append(make('div', 'hud-menu-text-field-label', field.label));
+                const label = make('div', 'hud-menu-text-field-label');
+                if (field.iconPath) {
+                    const img = document.createElement('img');
+                    img.src = field.iconPath;
+                    img.alt = '';
+                    img.loading = 'lazy';
+                    img.className = 'hud-menu-text-field-icon hud-menu-icon-img';
+                    label.append(img);
+                } else if (field.emoji) {
+                    label.append(make('span', 'hud-menu-text-field-icon', field.emoji));
+                }
+                label.append(make('span', 'hud-menu-text-field-label-text', field.label));
+                row.append(label);
                 const value = fieldValues[field.key];
                 const hasFieldValue = typeof value === 'string' && value.length > 0;
                 row.append(make(
@@ -262,9 +292,11 @@ export function createHudUI(root, options = {}) {
             valueEl.append(row, barEl);
             card.append(valueEl);
         } else {
-            const barsEl = make('div', 'hud-menu-card-value hud-menu-subject-bars');
+            const valueEl = make('div', 'hud-menu-card-value');
+            const barsEl = make('div', 'hud-menu-subject-bars');
             bars.forEach((bar, index) => barsEl.append(buildMeterRow(bar, values[bar.key], index === 0)));
-            card.append(barsEl);
+            valueEl.append(barsEl);
+            card.append(valueEl);
         }
 
         if (warning && snapshot.lastReplyStatus !== 'no_reply') {
@@ -334,13 +366,15 @@ export function createHudUI(root, options = {}) {
 
         const bars = barsOf(tracker);
         const values = subject.values ?? {};
-        const barsEl = make('div', 'hud-menu-card-value hud-menu-subject-bars');
+        const valueEl = make('div', 'hud-menu-card-value');
+        const barsEl = make('div', 'hud-menu-subject-bars');
         if (bars.length === 0) {
             barsEl.append(make('div', 'hud-menu-subject-empty-text', 'No bars configured.'));
         } else {
             bars.forEach((bar, index) => barsEl.append(buildMeterRow(bar, values[bar.key], index === 0)));
         }
-        card.append(barsEl);
+        valueEl.append(barsEl);
+        card.append(valueEl);
 
         const warning = snapshot.warnings?.[tracker.key];
         if (item.showWarning && warning && snapshot.lastReplyStatus !== 'no_reply') {
@@ -424,15 +458,19 @@ export function createHudUI(root, options = {}) {
         }
     }
 
-    /* ---------- Grid layout ---------- */
+    /* ---------- Card layout ---------- */
 
     function applyCardRect(card, rect) {
-        card.style.gridColumn = `${rect.x + 1} / span ${rect.w}`;
-        card.style.gridRow = `${rect.y + 1} / span ${rect.h}`;
-        card.dataset.x = String(rect.x);
-        card.dataset.y = String(rect.y);
-        card.dataset.w = String(rect.w);
-        card.dataset.h = String(rect.h);
+        const clean = sanitizeRect(rect);
+        if (!clean) return;
+        card.style.left = `${clean.x}px`;
+        card.style.top = `${clean.y}px`;
+        card.style.width = `${clean.w}px`;
+        card.style.height = `${clean.h}px`;
+        card.dataset.x = String(clean.x);
+        card.dataset.y = String(clean.y);
+        card.dataset.w = String(clean.w);
+        card.dataset.h = String(clean.h);
     }
 
     function readCardRect(card) {
@@ -444,15 +482,40 @@ export function createHudUI(root, options = {}) {
         });
     }
 
-    function saveTabLayout(tab, placements) {
+    function getCardsWidth(container = byId('hud_menu_cards')) {
+        if (!container) return REFERENCE_LAYOUT_WIDTH;
+        const style = getComputedStyle(container);
+        const padLeft = parseFloat(style.paddingLeft) || 0;
+        const padRight = parseFloat(style.paddingRight) || 0;
+        const measured = container.clientWidth - padLeft - padRight;
+        return measured > 0 ? Math.max(MIN_CARD_WIDTH, Math.round(measured)) : REFERENCE_LAYOUT_WIDTH;
+    }
+
+    function updateCanvasHeight(container, bottom) {
+        const canvas = container?.querySelector('.hud-menu-canvas');
+        if (!canvas) return;
+        const value = Number.isFinite(bottom) ? bottom : 0;
+        canvas.style.height = `${Math.max(0, Math.ceil(value))}px`;
+    }
+
+    function saveTabLayout(tab, placements, width) {
         const layout = {};
+        const areaWidth = Math.max(MIN_CARD_WIDTH, Math.round(width || REFERENCE_LAYOUT_WIDTH));
         const trackerIds = new Set(tab.items.map(item => item.id));
         for (const [cardId, rect] of Object.entries(placements)) {
             if (!trackerIds.has(cardBaseId(cardId))) continue;
             const clean = sanitizeRect(rect);
-            if (clean) layout[cardId] = clean;
+            if (!clean) continue;
+            const w = Math.min(clean.w, areaWidth);
+            layout[cardId] = {
+                x: Math.round(Math.min(clean.x, Math.max(0, areaWidth - w))),
+                y: clean.y,
+                w: Math.round(w),
+                h: clean.h,
+            };
         }
         tab.layout = layout;
+        tab.layoutWidth = areaWidth;
         saveSettings();
     }
 
@@ -533,7 +596,10 @@ export function createHudUI(root, options = {}) {
             return;
         }
 
-        const placements = resolveLayout(renderItems, tab.layout);
+        const width = getCardsWidth(container);
+        const placements = resolveLayout(renderItems, tab.layout, { width, storedWidth: tab.layoutWidth });
+        const canvas = make('div', 'hud-menu-canvas');
+        let bottom = 0;
         for (const item of renderItems) {
             let card;
             if (item.kind === 'bar-subject') card = buildBarSubjectCard(item);
@@ -542,9 +608,14 @@ export function createHudUI(root, options = {}) {
             else card = buildTextCard(item.tracker);
 
             const rect = placements[item.id];
-            if (rect) applyCardRect(card, rect);
-            container.append(card);
+            if (rect) {
+                applyCardRect(card, rect);
+                bottom = Math.max(bottom, rect.y + rect.h);
+            }
+            canvas.append(card);
         }
+        canvas.style.height = `${bottom}px`;
+        container.append(canvas);
         container.scrollTop = scrollTop;
     }
 
@@ -565,26 +636,19 @@ export function createHudUI(root, options = {}) {
 
     /* ---------- Layout editing ---------- */
 
-    function getGridMetrics(container) {
-        const style = getComputedStyle(container);
-        const rect = container.getBoundingClientRect();
-        const padLeft = parseFloat(style.paddingLeft) || 0;
-        const padRight = parseFloat(style.paddingRight) || 0;
-        const padTop = parseFloat(style.paddingTop) || 0;
-        const gap = parseFloat(style.columnGap) || 0;
-        const rowGap = parseFloat(style.rowGap) || gap;
-        const innerWidth = container.clientWidth - padLeft - padRight;
-        const colWidth = Math.max(1, (innerWidth - gap * (GRID_COLUMNS - 1)) / GRID_COLUMNS);
-        const rowHeight = parseFloat(style.gridAutoRows) || GRID_ROW_HEIGHT;
-        return { rect, padLeft, padTop, gap, rowGap, colWidth, rowHeight };
-    }
-
     function cancelLayoutDrag() {
         if (!layoutDrag) return;
-        const { card, startRect } = layoutDrag;
+        const { card, startRect, others } = layoutDrag;
         layoutDrag = null;
         card.classList.remove('is-dragging', 'is-resizing', 'is-invalid');
-        if (startRect) applyCardRect(card, startRect);
+        if (startRect) {
+            applyCardRect(card, startRect);
+            const container = byId('hud_menu_cards');
+            if (container) {
+                const bottom = Math.max(startRect.y + startRect.h, ...others.map(rect => rect.y + rect.h));
+                updateCanvasHeight(container, bottom);
+            }
+        }
     }
 
     function enterLayoutEdit() {
@@ -606,6 +670,7 @@ export function createHudUI(root, options = {}) {
         if (!tab) return;
         cancelLayoutDrag();
         tab.layout = {};
+        tab.layoutWidth = getCardsWidth();
         saveSettings();
         renderCards();
         notify('success', 'Layout reset');
@@ -622,14 +687,11 @@ export function createHudUI(root, options = {}) {
         const startRect = readCardRect(card);
         if (!tab || !trackerId || !startRect) return;
 
-        const placements = resolveLayout(buildRenderItems(tab), tab.layout);
+        const width = getCardsWidth(container);
+        const placements = resolveLayout(buildRenderItems(tab), tab.layout, { width, storedWidth: tab.layoutWidth });
         const others = Object.entries(placements)
             .filter(([id]) => id !== trackerId)
             .map(([, rect]) => rect);
-        const maxY = Math.max(
-            startRect.y + startRect.h,
-            ...others.map(rect => rect.y + rect.h),
-        );
 
         layoutDrag = {
             pointerId: event.pointerId,
@@ -637,6 +699,7 @@ export function createHudUI(root, options = {}) {
             trackerId,
             tab,
             others,
+            width,
             startRect,
             rect: startRect,
             valid: true,
@@ -644,7 +707,6 @@ export function createHudUI(root, options = {}) {
             resizing: Boolean(event.target.closest?.('.hud-menu-resize')),
             startX: event.clientX,
             startY: event.clientY,
-            maxY,
         };
         card.classList.add('is-dragging');
         if (layoutDrag.resizing) card.classList.add('is-resizing');
@@ -659,35 +721,35 @@ export function createHudUI(root, options = {}) {
             cancelLayoutDrag();
             return;
         }
-        const m = getGridMetrics(container);
         const dx = event.clientX - drag.startX;
         const dy = event.clientY - drag.startY;
         if (Math.abs(dx) > 3 || Math.abs(dy) > 3) drag.moved = true;
 
         const start = drag.startRect;
-        const cols = Math.round(dx / (m.colWidth + m.gap));
-        const rows = Math.round(dy / (m.rowHeight + m.rowGap));
         let next;
         if (drag.resizing) {
+            // Free resize in pixels: the card follows the pointer continuously.
             next = {
                 x: start.x,
                 y: start.y,
-                w: clamp(start.w + cols, 1, GRID_COLUMNS - start.x),
-                h: clamp(start.h + rows, 1, MAX_CARD_ROWS),
+                w: clamp(Math.round(start.w + dx), MIN_CARD_WIDTH, Math.max(MIN_CARD_WIDTH, drag.width - start.x)),
+                h: clamp(Math.round(start.h + dy), MIN_CARD_HEIGHT, MAX_CARD_HEIGHT),
             };
         } else {
             next = {
-                x: clamp(start.x + cols, 0, GRID_COLUMNS - start.w),
-                y: clamp(start.y + rows, 0, drag.maxY),
+                x: clamp(Math.round(start.x + dx), 0, Math.max(0, drag.width - start.w)),
+                y: Math.max(0, Math.round(start.y + dy)),
                 w: start.w,
                 h: start.h,
             };
         }
 
         drag.rect = next;
-        drag.valid = canPlace(drag.others, next, GRID_COLUMNS);
+        drag.valid = canPlace(drag.others, next, drag.width);
         applyCardRect(drag.card, next);
         drag.card.classList.toggle('is-invalid', !drag.valid);
+        const bottom = Math.max(next.y + next.h, ...drag.others.map(rect => rect.y + rect.h));
+        updateCanvasHeight(container, bottom);
         event.preventDefault();
     }
 
@@ -700,12 +762,19 @@ export function createHudUI(root, options = {}) {
         const tab = getActiveTab();
         if (!drag.moved || !drag.valid || !tab || tab.id !== drag.tab.id) {
             applyCardRect(drag.card, drag.startRect);
+            const container = byId('hud_menu_cards');
+            if (container) {
+                const bottom = Math.max(drag.startRect.y + drag.startRect.h, ...drag.others.map(rect => rect.y + rect.h));
+                updateCanvasHeight(container, bottom);
+            }
             return;
         }
 
-        const placements = { ...resolveLayout(buildRenderItems(tab), tab.layout) };
+        const placements = {
+            ...resolveLayout(buildRenderItems(tab), tab.layout, { width: drag.width, storedWidth: tab.layoutWidth }),
+        };
         placements[drag.trackerId] = drag.rect;
-        saveTabLayout(tab, placements);
+        saveTabLayout(tab, placements, drag.width);
         renderCards();
     }
 
@@ -870,7 +939,7 @@ export function createHudUI(root, options = {}) {
         });
         if (!ok) return;
 
-        const iconPaths = tab.items.map(item => item.iconPath).filter(Boolean);
+        const iconPaths = tab.items.flatMap(item => iconPathsOf(item));
         const index = settings.tabs.findIndex(item => item.id === tab.id);
         if (index !== -1) settings.tabs.splice(index, 1);
         if (activeTabId === tab.id) activeTabId = settings.tabs[0]?.id ?? null;
@@ -894,10 +963,10 @@ export function createHudUI(root, options = {}) {
         });
         if (!ok) return;
 
-        const iconPath = found.tracker.iconPath;
+        const iconPaths = iconPathsOf(found.tracker);
         found.tab.items.splice(found.index, 1);
         saveSettings();
-        if (iconPath) deleteIconFile(iconPath);
+        for (const path of iconPaths) deleteIconFile(path);
         commitTrackerChange();
         renderTabEditorTrackers();
         notify('success', 'Tracker deleted');
@@ -939,8 +1008,9 @@ export function createHudUI(root, options = {}) {
 
     function openOverlay() {
         options.requestRecompute?.();
-        setView('main');
+        // Show the overlay first so the cards container has a real width for the pixel layout.
         byId('hud_menu_overlay').classList.remove('hud-menu-hidden');
+        setView('main');
     }
 
     function closeOverlay() {
@@ -1099,9 +1169,33 @@ export function createHudUI(root, options = {}) {
         return { bars };
     }
 
+    function updateFieldIconPreview(row) {
+        const preview = row?.querySelector('.hud-menu-field-icon-preview');
+        if (!preview) return;
+        const state = row._iconState ?? {};
+        preview.replaceChildren();
+        if (state.pendingDataUrl || state.iconPath) {
+            const img = document.createElement('img');
+            img.src = state.pendingDataUrl || state.iconPath;
+            img.alt = '';
+            img.className = 'hud-menu-icon-img';
+            preview.append(img);
+        } else if (state.emoji) {
+            preview.textContent = state.emoji;
+        } else {
+            preview.append(makeIcon('fa-solid fa-image'));
+        }
+    }
+
     function createFieldRow(field = {}, index = 0) {
         const row = make('div', 'hud-menu-meter-edit');
         if (field.key) row.dataset.key = field.key;
+        row._iconState = {
+            emoji: typeof field.emoji === 'string' ? field.emoji : '',
+            iconPath: typeof field.iconPath === 'string' ? field.iconPath : '',
+            pendingBase64: '',
+            pendingDataUrl: '',
+        };
 
         const head = make('div', 'hud-menu-meter-edit-head');
         const labelInput = document.createElement('input');
@@ -1119,7 +1213,32 @@ export function createHudUI(root, options = {}) {
         removeBtn.setAttribute('aria-label', 'Remove field');
         removeBtn.append(makeIcon('fa-solid fa-trash'));
         head.append(labelInput, removeBtn);
-        row.append(head);
+
+        const iconRow = make('div', 'hud-menu-field-icon-row');
+        const preview = make('span', 'hud-menu-field-icon-preview');
+        preview.setAttribute('aria-hidden', 'true');
+        const emojiInput = document.createElement('input');
+        emojiInput.type = 'text';
+        emojiInput.maxLength = 8;
+        emojiInput.autocomplete = 'off';
+        emojiInput.placeholder = 'Emoji';
+        emojiInput.className = 'hud-menu-field-emoji';
+        emojiInput.value = row._iconState.emoji;
+        emojiInput.setAttribute('aria-label', 'Field icon emoji');
+        const uploadBtn = make('button', 'hud-menu-btn hud-menu-field-upload interactable');
+        uploadBtn.type = 'button';
+        uploadBtn.append(makeIcon('fa-solid fa-upload'), document.createTextNode(' Image'));
+        const removeIconBtn = make('button', 'hud-menu-btn hud-menu-field-icon-remove interactable');
+        removeIconBtn.type = 'button';
+        removeIconBtn.textContent = 'Remove';
+        const fileInput = document.createElement('input');
+        fileInput.type = 'file';
+        fileInput.accept = ICON_ACCEPT;
+        fileInput.className = 'hud-menu-field-file hud-menu-hidden';
+        iconRow.append(preview, emojiInput, uploadBtn, removeIconBtn, fileInput);
+
+        row.append(head, iconRow);
+        updateFieldIconPreview(row);
         return row;
     }
 
@@ -1129,6 +1248,10 @@ export function createHudUI(root, options = {}) {
         const rows = list.querySelectorAll('.hud-menu-meter-edit');
         for (const button of list.querySelectorAll('.hud-menu-meter-remove')) {
             button.classList.toggle('hud-menu-hidden', rows.length <= 1);
+        }
+        // Field icons are only shown on text trackers with two or more fields.
+        for (const iconRow of list.querySelectorAll('.hud-menu-field-icon-row')) {
+            iconRow.classList.toggle('hud-menu-hidden', rows.length <= 1);
         }
     }
 
@@ -1153,7 +1276,14 @@ export function createHudUI(root, options = {}) {
         rows.forEach((row, index) => {
             const rawLabel = row.querySelector('.hud-menu-meter-label-input')?.value.trim() ?? '';
             const label = (rawLabel || (index === 0 ? 'Value' : `Field ${index + 1}`)).slice(0, MAX_LABEL_LENGTH);
-            const field = { label };
+            const iconState = row._iconState ?? {};
+            const emoji = typeof iconState.emoji === 'string' ? iconState.emoji.trim().slice(0, MAX_EMOJI_LENGTH) : '';
+            const field = {
+                label,
+                emoji,
+                iconPath: emoji ? '' : (typeof iconState.iconPath === 'string' ? iconState.iconPath : ''),
+            };
+            if (!emoji && iconState.pendingBase64) field.pendingBase64 = iconState.pendingBase64;
             if (row.dataset.key) field.key = row.dataset.key;
             fields.push(field);
         });
@@ -1209,6 +1339,9 @@ export function createHudUI(root, options = {}) {
             draftId: tracker?.id ?? uid('tr'),
             keyDirty: Boolean(tracker),
             originalIconPath: tracker?.iconPath ?? '',
+            originalFieldIconPaths: tracker?.type === 'text'
+                ? fieldsOf(tracker).map(field => field.iconPath).filter(Boolean)
+                : [],
             originalSubject: tracker?.subject ? { ...tracker.subject, names: [...(tracker.subject.names ?? [])] } : null,
             icon: {
                 emoji: tracker?.emoji ?? '',
@@ -1383,6 +1516,29 @@ export function createHudUI(root, options = {}) {
             setSheetBusy(false);
         }
 
+        const uploadFields = type === 'text' && fieldsData.length > 1
+            ? fieldsData.filter(field => field.pendingBase64)
+            : [];
+        if (uploadFields.length > 0) {
+            setSheetBusy(true);
+            try {
+                for (const [index, field] of fieldsData.entries()) {
+                    if (!field.pendingBase64) continue;
+                    field.iconPath = await uploadIconFile(field.pendingBase64, `${currentSheet.draftId}_f${index}`);
+                }
+            } catch (error) {
+                if (sheet === currentSheet) {
+                    setSheetBusy(false);
+                    console.error(`[${MODULE_NAME}] Field icon upload failed`, error);
+                    setSheetError('Could not upload a field icon. Please try again.');
+                }
+                return;
+            }
+            if (sheet !== currentSheet) return;
+            setSheetBusy(false);
+        }
+        for (const field of fieldsData) delete field.pendingBase64;
+
         const data = {
             key,
             label: name.slice(0, MAX_LABEL_LENGTH),
@@ -1403,8 +1559,12 @@ export function createHudUI(root, options = {}) {
         }
 
         const oldIconPath = currentSheet.originalIconPath;
+        const newFieldIconPaths = new Set(fieldsData.map(field => field.iconPath).filter(Boolean));
         saveSettings();
         if (oldIconPath && oldIconPath !== iconPath) deleteIconFile(oldIconPath);
+        for (const oldPath of currentSheet.originalFieldIconPaths ?? []) {
+            if (!newFieldIconPaths.has(oldPath)) deleteIconFile(oldPath);
+        }
         closeTrackerSheet();
         commitTrackerChange();
         renderTabEditorTrackers();
@@ -1630,6 +1790,24 @@ export function createHudUI(root, options = {}) {
             labels[labels.length - 1]?.focus();
         });
         on('hud_menu_tr_fields', 'click', (event) => {
+            const removeIcon = event.target.closest?.('.hud-menu-field-icon-remove');
+            if (removeIcon) {
+                const row = removeIcon.closest('.hud-menu-meter-edit');
+                if (!row) return;
+                row._iconState = { emoji: '', iconPath: '', pendingBase64: '', pendingDataUrl: '' };
+                const emojiInput = row.querySelector('.hud-menu-field-emoji');
+                if (emojiInput) emojiInput.value = '';
+                const fileInput = row.querySelector('.hud-menu-field-file');
+                if (fileInput) fileInput.value = '';
+                updateFieldIconPreview(row);
+                return;
+            }
+            const upload = event.target.closest?.('.hud-menu-field-upload');
+            if (upload) {
+                const row = upload.closest('.hud-menu-meter-edit');
+                row?.querySelector('.hud-menu-field-file')?.click();
+                return;
+            }
             const button = event.target.closest('.hud-menu-meter-remove');
             if (!button) return;
             const list = byId('hud_menu_tr_fields');
@@ -1638,6 +1816,42 @@ export function createHudUI(root, options = {}) {
             if (list.querySelectorAll('.hud-menu-meter-edit').length <= 1) return;
             row.remove();
             updateFieldRemoveButtons();
+        });
+        on('hud_menu_tr_fields', 'input', (event) => {
+            const emojiInput = event.target.closest?.('.hud-menu-field-emoji');
+            if (!emojiInput) return;
+            const row = emojiInput.closest('.hud-menu-meter-edit');
+            if (!row?._iconState) return;
+            row._iconState.emoji = emojiInput.value.trim();
+            if (row._iconState.emoji) {
+                row._iconState.iconPath = '';
+                row._iconState.pendingBase64 = '';
+                row._iconState.pendingDataUrl = '';
+            }
+            updateFieldIconPreview(row);
+        });
+        on('hud_menu_tr_fields', 'change', async (event) => {
+            const fileInput = event.target.closest?.('.hud-menu-field-file');
+            if (!fileInput) return;
+            const row = fileInput.closest('.hud-menu-meter-edit');
+            const file = fileInput.files?.[0];
+            if (!row || !file) return;
+            try {
+                const prepared = await prepareIconFile(file);
+                if (!row.isConnected || !sheet) return;
+                row._iconState.pendingBase64 = prepared.base64;
+                row._iconState.pendingDataUrl = prepared.dataUrl;
+                row._iconState.iconPath = '';
+                row._iconState.emoji = '';
+                const emojiInput = row.querySelector('.hud-menu-field-emoji');
+                if (emojiInput) emojiInput.value = '';
+                setSheetError('');
+                updateFieldIconPreview(row);
+            } catch (error) {
+                setSheetError(error instanceof Error ? error.message : 'Could not read the image.');
+            } finally {
+                fileInput.value = '';
+            }
         });
         on('hud_menu_tr_add_bar', 'click', () => {
             if (!sheet) return;
@@ -1758,7 +1972,11 @@ export function createHudUI(root, options = {}) {
         document.addEventListener('keydown', onKeyDown);
         cleanupFns.push(() => document.removeEventListener('keydown', onKeyDown));
 
-        const onResize = () => applyFabPosition();
+        const onResize = () => {
+            applyFabPosition();
+            // Pixel layouts scale horizontally to the new container width.
+            if (isOpen() && view === 'main' && !layoutDrag) renderCards();
+        };
         window.addEventListener('resize', onResize);
         window.addEventListener('orientationchange', onResize);
         cleanupFns.push(() => {

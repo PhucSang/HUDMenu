@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { defaultSpan } from '../src/layout.js';
+import { defaultSize } from '../src/layout.js';
 import { buildHudPrompt } from '../src/prompt.js';
 import { computeState } from '../src/state.js';
 import { cleanSubjectName, subjectCardId, subjectNameKey } from '../src/subjects.js';
@@ -260,12 +260,12 @@ test('buildHudPrompt describes fixed and dynamic subject trackers', () => {
     assert.doesNotMatch(always, /Report at most/);
 });
 
-test('defaultSpan sizes text and bar cards', () => {
-    assert.deepEqual(defaultSpan({ type: 'text' }), { w: 6, h: 2 });
-    assert.deepEqual(defaultSpan({ type: 'bar', kind: 'bar-single', barCount: 1 }), { w: 6, h: 2 });
-    assert.deepEqual(defaultSpan({ type: 'bar', kind: 'bar-single', barCount: 5 }), { w: 6, h: 3 });
-    assert.deepEqual(defaultSpan({ type: 'bar', kind: 'bar-subject', barCount: 3 }), { w: 3, h: 2 });
-    assert.deepEqual(defaultSpan({ type: 'bar', kind: 'bar-subject', barCount: 4 }), { w: 3, h: 3 });
-    assert.deepEqual(defaultSpan({ type: 'bar', kind: 'bar-subject', barCount: 6 }), { w: 3, h: 4 });
-    assert.deepEqual(defaultSpan({ type: 'bar-empty', kind: 'bar-empty', barCount: 1 }), { w: 6, h: 1 });
+test('defaultSize sizes text and bar cards', () => {
+    assert.deepEqual(defaultSize({ type: 'text' }), { w: 360, h: 202 });
+    assert.deepEqual(defaultSize({ type: 'bar', kind: 'bar-single', barCount: 1 }), { w: 360, h: 202 });
+    assert.deepEqual(defaultSize({ type: 'bar', kind: 'bar-single', barCount: 5 }), { w: 360, h: 308 });
+    assert.deepEqual(defaultSize({ type: 'bar', kind: 'bar-subject', barCount: 3 }), { w: 175, h: 202 });
+    assert.deepEqual(defaultSize({ type: 'bar', kind: 'bar-subject', barCount: 4 }), { w: 175, h: 308 });
+    assert.deepEqual(defaultSize({ type: 'bar', kind: 'bar-subject', barCount: 6 }), { w: 175, h: 414 });
+    assert.deepEqual(defaultSize({ type: 'bar-empty', kind: 'bar-empty', barCount: 1 }), { w: 360, h: 96 });
 });
