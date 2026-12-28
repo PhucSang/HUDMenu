@@ -8,6 +8,7 @@ import {
     LEGACY_DEFAULT_KEEP_REPLIES,
     MAX_BARS,
     MAX_EMOJI_LENGTH,
+    MAX_FIELDS,
     MAX_KEY_LENGTH,
     MAX_KEEP_REPLIES,
     MAX_LABEL_LENGTH,
@@ -270,6 +271,35 @@ export function normalizeSubjectConfig(raw, type = 'bar') {
 }
 
 /**
+ * Normalizes the fields of a text tracker. A text tracker with one field writes a plain
+ * string to the JSON block; with two or more fields it writes an object keyed by field keys.
+ * Trackers from older versions (no `fields`) become one field named "Value".
+ * @param {any} raw
+ * @returns {{ key: string, label: string }[]}
+ */
+export function normalizeTextFields(raw) {
+    const data = raw && typeof raw === 'object' ? raw : {};
+    const usedKeys = new Set();
+    const fields = [];
+
+    if (Array.isArray(data.fields)) {
+        for (const [index, rawField] of data.fields.entries()) {
+            if (!rawField || typeof rawField !== 'object' || Array.isArray(rawField)) continue;
+            const rawLabel = typeof rawField.label === 'string' ? rawField.label.trim() : '';
+            const label = (rawLabel || (fields.length === 0 ? 'Value' : `Field ${fields.length + 1}`)).slice(0, MAX_LABEL_LENGTH);
+            let key = isValidKey(rawField.key) ? rawField.key : slugify(label);
+            key = makeUniqueKey(key, usedKeys);
+            usedKeys.add(key);
+            fields.push({ key, label });
+            if (fields.length >= MAX_FIELDS) break;
+        }
+    }
+
+    if (fields.length === 0) return [{ key: 'value', label: 'Value' }];
+    return fields;
+}
+
+/**
  * Normalizes one tracker object and returns the clean shape.
  * @param {object} raw
  * @param {Set<string>} usedIds
@@ -301,6 +331,7 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
         label,
         prompt: typeof raw.prompt === 'string' ? raw.prompt.slice(0, MAX_PROMPT_LENGTH) : '',
         type,
+        fields: type === 'text' ? normalizeTextFields(raw) : [],
         bars: type === 'bar' ? normalizeBars(raw) : [],
         subject: normalizeSubjectConfig(raw, type),
         emoji: typeof raw.emoji === 'string' ? raw.emoji.slice(0, MAX_EMOJI_LENGTH) : '',

@@ -24,8 +24,12 @@ export function defaultSpan(tracker) {
     const width = tracker.kind === 'bar-subject' || tracker.kind === 'subject' ? 3 : GRID_COLUMNS;
     return { w: width, h: height };
   }
-  // Text cards start full width with room for a few lines.
-  if (tracker?.type === 'text') return { w: GRID_COLUMNS, h: 2 };
+  // Text cards start full width with room for a few lines; text groups grow with their field count.
+  if (tracker?.type === 'text') {
+    const fields = Math.max(1, Number(tracker.fieldCount) || 1);
+    const height = fields <= 1 ? 2 : Math.max(2, Math.ceil((fields + 1) / 2));
+    return { w: GRID_COLUMNS, h: height };
+  }
   return { w: GRID_COLUMNS, h: 1 };
 }
 

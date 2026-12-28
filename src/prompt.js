@@ -22,12 +22,26 @@ function sourceOf(tracker) {
     return source === 'fixed' || source === 'dynamic' ? source : 'single';
 }
 
+function fieldsOf(tracker) {
+    const list = (Array.isArray(tracker?.fields) ? tracker.fields : [])
+        .filter(field => field && typeof field === 'object' && typeof field.key === 'string' && field.key);
+    return list.length > 0 ? list : [{ key: 'value', label: 'Value' }];
+}
+
 function describeKind(tracker) {
-    return tracker.type === 'bar' ? 'progress bar' : 'text';
+    if (tracker.type === 'bar') return 'progress bar';
+    const count = fieldsOf(tracker).length;
+    return count > 1 ? `text group, ${count} fields` : 'text';
 }
 
 function skeletonValue(tracker) {
-    if (tracker.type !== 'bar') return '';
+    if (tracker.type !== 'bar') {
+        const fields = fieldsOf(tracker);
+        if (fields.length <= 1) return '';
+        const sample = {};
+        for (const field of fields) sample[field.key] = '';
+        return sample;
+    }
 
     const bars = barsOf(tracker);
     const sample = {};
@@ -76,6 +90,15 @@ function describeBars(tracker) {
     return lines;
 }
 
+function describeTextFields(tracker) {
+    const fields = fieldsOf(tracker);
+    if (fields.length <= 1) return [];
+    const list = fields
+        .map(field => `"${field.key}" (${oneLine(field.label) || field.key})`)
+        .join(', ');
+    return [`  - Fields of "${tracker.key}": ${list}. Output an object of strings using these field keys.`];
+}
+
 /**
  * Extracts the latest recorded values that can be echoed back to the AI.
  * @param {object[]} trackers
@@ -120,8 +143,23 @@ export function currentValuesOf(trackers, values) {
                 }
                 if (Object.keys(map).length > 0) result[tracker.key] = map;
             }
-        } else if (value !== null && value !== undefined) {
-            result[tracker.key] = value;
+        } else {
+            const fields = fieldsOf(tracker);
+            if (fields.length > 1) {
+                const fieldValues = value?.fields && typeof value.fields === 'object' ? value.fields : {};
+                const map = {};
+                let hasAny = false;
+                for (const field of fields) {
+                    const text = fieldValues[field.key];
+                    if (typeof text === 'string') {
+                        map[field.key] = text;
+                        hasAny = true;
+                    }
+                }
+                if (hasAny) result[tracker.key] = map;
+            } else if (value !== null && value !== undefined) {
+                result[tracker.key] = value;
+            }
         }
     }
 
@@ -158,6 +196,7 @@ export function buildHudPrompt(trackers, values) {
     lines.push('Rules:');
     lines.push('- Include every key listed below in every block, using the same key names.');
     lines.push('- "text" keys: a string of any length (use \\n for line breaks). The tracker\'s instructions define what to write and how long.');
+    lines.push('- "text" keys with several fields: an object whose keys are the field keys listed below; each value is a string of any length.');
     lines.push('- Progress-bar keys with no subjects: a plain JSON number for a one-bar tracker, or an object of plain JSON numbers keyed by the bar keys listed below for a multi-bar tracker.');
     lines.push('- Progress-bar keys with subjects: an object whose keys are subject names; each subject value is an object of plain JSON numbers using the bar keys listed for that tracker.');
     lines.push('- Keep the JSON valid: double quotes, no comments, no trailing commas.');
@@ -179,6 +218,7 @@ export function buildHudPrompt(trackers, values) {
         const prompt = oneLine(tracker.prompt) || label;
         lines.push(`- "${tracker.key}" | ${label} (${describeKind(tracker)}): ${prompt}`);
         if (tracker.type === 'bar') lines.push(...describeBars(tracker));
+        else lines.push(...describeTextFields(tracker));
     }
 
     return lines.join('\n');

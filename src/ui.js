@@ -3,6 +3,7 @@ import {
     DEFAULT_BAR_MAX,
     MAX_BARS,
     MAX_EMOJI_LENGTH,
+    MAX_FIELDS,
     MAX_KEEP_REPLIES,
     MAX_LABEL_LENGTH,
     MAX_SUBJECTS,
@@ -43,6 +44,12 @@ function barsOf(tracker) {
         .filter(bar => bar && typeof bar === 'object' && typeof bar.key === 'string' && bar.key);
 }
 
+function fieldsOf(tracker) {
+    const list = (Array.isArray(tracker?.fields) ? tracker.fields : [])
+        .filter(field => field && typeof field === 'object' && typeof field.key === 'string' && field.key);
+    return list.length > 0 ? list : [{ key: 'value', label: 'Value' }];
+}
+
 function subjectSourceOf(tracker) {
     const source = tracker?.subject?.source;
     return source === 'fixed' || source === 'dynamic' ? source : 'single';
@@ -67,7 +74,8 @@ function trackerSummary(tracker) {
         }
         return `Progress bar · ${tracker.key} · ${barsText}`;
     }
-    return `Text · ${tracker.key}`;
+    const fields = fieldsOf(tracker).length;
+    return fields > 1 ? `Text · ${tracker.key} · ${fields} fields` : `Text · ${tracker.key}`;
 }
 
 /**
@@ -169,16 +177,38 @@ export function createHudUI(root, options = {}) {
         head.append(icon, make('div', 'hud-menu-card-label', tracker.label));
         card.append(head);
 
+        const fields = fieldsOf(tracker);
         const rawValue = Object.hasOwn(snapshot.values ?? {}, tracker.key) ? snapshot.values[tracker.key] : null;
         const warning = snapshot.warnings?.[tracker.key];
-        const hasValue = typeof rawValue === 'string' && rawValue.length > 0;
-
         const valueEl = make('div', 'hud-menu-card-value');
-        valueEl.append(make(
-            'div',
-            `hud-menu-text${hasValue ? '' : ' hud-menu-placeholder'}`,
-            hasValue ? rawValue : '—',
-        ));
+        let hasValue = false;
+
+        if (fields.length > 1) {
+            const fieldValues = rawValue?.fields && typeof rawValue.fields === 'object' ? rawValue.fields : {};
+            hasValue = fields.some(field => typeof fieldValues[field.key] === 'string' && fieldValues[field.key].length > 0);
+
+            const wrap = make('div', 'hud-menu-text-fields');
+            for (const field of fields) {
+                const row = make('div', 'hud-menu-text-field');
+                row.append(make('div', 'hud-menu-text-field-label', field.label));
+                const value = fieldValues[field.key];
+                const hasFieldValue = typeof value === 'string' && value.length > 0;
+                row.append(make(
+                    'div',
+                    `hud-menu-text-field-value${hasFieldValue ? '' : ' hud-menu-placeholder'}`,
+                    hasFieldValue ? value : '—',
+                ));
+                wrap.append(row);
+            }
+            valueEl.append(wrap);
+        } else {
+            hasValue = typeof rawValue === 'string' && rawValue.length > 0;
+            valueEl.append(make(
+                'div',
+                `hud-menu-text${hasValue ? '' : ' hud-menu-placeholder'}`,
+                hasValue ? rawValue : '—',
+            ));
+        }
         card.append(valueEl);
 
         if (warning && snapshot.lastReplyStatus !== 'no_reply') {
@@ -464,7 +494,7 @@ export function createHudUI(root, options = {}) {
                     });
                 });
             } else {
-                items.push({ id: tracker.id, kind: 'tracker', type: 'text', tracker });
+                items.push({ id: tracker.id, kind: 'tracker', type: 'text', tracker, fieldCount: fieldsOf(tracker).length });
             }
         }
         return items;
@@ -946,12 +976,13 @@ export function createHudUI(root, options = {}) {
         const type = getSelectedSeg('hud_menu_tr_type') || 'text';
         const source = getSelectedSeg('hud_menu_tr_subject_source') || 'single';
         const isBar = type === 'bar';
+        setHidden(byId('hud_menu_tr_text_opts'), isBar);
         setHidden(byId('hud_menu_tr_bar_opts'), !isBar);
         setHidden(byId('hud_menu_tr_fixed_opts'), !isBar || source !== 'fixed');
         setHidden(byId('hud_menu_tr_dynamic_opts'), !isBar || source !== 'dynamic');
 
         const hints = {
-            text: 'Free text of any length — use the prompt to define the format and length.',
+            text: 'Free text of any length. Add more fields to track a group of values in one card.',
             bar: 'One or more progress bars, for a single thing or one card per subject.',
         };
         byId('hud_menu_tr_type_hint').textContent = hints[type] ?? '';
@@ -1068,6 +1099,67 @@ export function createHudUI(root, options = {}) {
         return { bars };
     }
 
+    function createFieldRow(field = {}, index = 0) {
+        const row = make('div', 'hud-menu-meter-edit');
+        if (field.key) row.dataset.key = field.key;
+
+        const head = make('div', 'hud-menu-meter-edit-head');
+        const labelInput = document.createElement('input');
+        labelInput.type = 'text';
+        labelInput.maxLength = MAX_LABEL_LENGTH;
+        labelInput.autocomplete = 'off';
+        labelInput.placeholder = index === 0 ? 'Field name, e.g. Time' : 'Field name, e.g. Location';
+        labelInput.className = 'hud-menu-meter-label-input';
+        labelInput.value = field.label ?? '';
+        labelInput.setAttribute('aria-label', 'Field name');
+
+        const removeBtn = make('button', 'hud-menu-meter-remove interactable');
+        removeBtn.type = 'button';
+        removeBtn.title = 'Remove field';
+        removeBtn.setAttribute('aria-label', 'Remove field');
+        removeBtn.append(makeIcon('fa-solid fa-trash'));
+        head.append(labelInput, removeBtn);
+        row.append(head);
+        return row;
+    }
+
+    function updateFieldRemoveButtons() {
+        const list = byId('hud_menu_tr_fields');
+        if (!list) return;
+        const rows = list.querySelectorAll('.hud-menu-meter-edit');
+        for (const button of list.querySelectorAll('.hud-menu-meter-remove')) {
+            button.classList.toggle('hud-menu-hidden', rows.length <= 1);
+        }
+    }
+
+    function renderFieldRows(fields) {
+        const list = byId('hud_menu_tr_fields');
+        if (!list) return;
+        list.replaceChildren();
+        const items = Array.isArray(fields) && fields.length > 0 ? fields : [{}];
+        items.forEach((field, index) => {
+            list.append(createFieldRow(field, index));
+        });
+        updateFieldRemoveButtons();
+    }
+
+    function readFieldRows() {
+        const list = byId('hud_menu_tr_fields');
+        const rows = [...(list?.querySelectorAll('.hud-menu-meter-edit') ?? [])];
+        if (rows.length === 0) return { error: 'Add at least one field.' };
+        if (rows.length > MAX_FIELDS) return { error: `A text group can have at most ${MAX_FIELDS} fields.` };
+
+        const fields = [];
+        rows.forEach((row, index) => {
+            const rawLabel = row.querySelector('.hud-menu-meter-label-input')?.value.trim() ?? '';
+            const label = (rawLabel || (index === 0 ? 'Value' : `Field ${index + 1}`)).slice(0, MAX_LABEL_LENGTH);
+            const field = { label };
+            if (row.dataset.key) field.key = row.dataset.key;
+            fields.push(field);
+        });
+        return { fields };
+    }
+
     function updateIconPreview() {
         const preview = byId('hud_menu_tr_icon_preview');
         if (!preview) return;
@@ -1136,6 +1228,7 @@ export function createHudUI(root, options = {}) {
 
         const trackerBars = tracker?.type === 'bar' ? barsOf(tracker) : [];
         renderBarRows(trackerBars);
+        renderFieldRows(tracker?.type === 'text' ? fieldsOf(tracker) : []);
 
         const subjectCfg = tracker?.subject ?? {};
         setSelectedSeg('hud_menu_tr_subject_source', subjectSourceOf(tracker ?? { subject: subjectCfg }));
@@ -1199,10 +1292,18 @@ export function createHudUI(root, options = {}) {
             return;
         }
 
+        let fieldsData = [];
         let barsData = [];
         let subjectData = { source: 'single', names: [], keepReplies: null, maxSubjects: null };
 
-        if (type === 'bar') {
+        if (type === 'text') {
+            const fieldsResult = readFieldRows();
+            if (fieldsResult.error) {
+                setSheetError(fieldsResult.error);
+                return;
+            }
+            fieldsData = fieldsResult.fields;
+        } else if (type === 'bar') {
             const barsResult = readBarRows();
             if (barsResult.error) {
                 setSheetError(barsResult.error);
@@ -1287,6 +1388,7 @@ export function createHudUI(root, options = {}) {
             label: name.slice(0, MAX_LABEL_LENGTH),
             prompt,
             type,
+            fields: type === 'text' ? fieldsData : [],
             bars: type === 'bar' ? barsData : [],
             subject: subjectData,
             emoji,
@@ -1511,6 +1613,31 @@ export function createHudUI(root, options = {}) {
             if (!button || !sheet) return;
             setSelectedSeg('hud_menu_tr_subject_source', button.dataset.value);
             updateSheetVisibility();
+        });
+        on('hud_menu_tr_add_field', 'click', () => {
+            if (!sheet) return;
+            const list = byId('hud_menu_tr_fields');
+            if (!list) return;
+            const count = list.querySelectorAll('.hud-menu-meter-edit').length;
+            if (count >= MAX_FIELDS) {
+                setSheetError(`A text group can have at most ${MAX_FIELDS} fields.`);
+                return;
+            }
+            setSheetError('');
+            list.append(createFieldRow({}, count));
+            updateFieldRemoveButtons();
+            const labels = list.querySelectorAll('.hud-menu-meter-label-input');
+            labels[labels.length - 1]?.focus();
+        });
+        on('hud_menu_tr_fields', 'click', (event) => {
+            const button = event.target.closest('.hud-menu-meter-remove');
+            if (!button) return;
+            const list = byId('hud_menu_tr_fields');
+            const row = button.closest('.hud-menu-meter-edit');
+            if (!row || !list) return;
+            if (list.querySelectorAll('.hud-menu-meter-edit').length <= 1) return;
+            row.remove();
+            updateFieldRemoveButtons();
         });
         on('hud_menu_tr_add_bar', 'click', () => {
             if (!sheet) return;

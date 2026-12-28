@@ -31,6 +31,7 @@ export const SUBJECT_SOURCES = Object.freeze(['single', 'fixed', 'dynamic']);
 export const METER_COLORS = Object.freeze(['#4caf6e', '#e88b3a', '#4f8ff7', '#e05252', '#9b6ef3', '#e26fa8']);
 
 export const MAX_BARS = 9;
+export const MAX_FIELDS = 12;
 export const MAX_SUBJECTS = 30;
 export const MAX_SUBJECT_NAME_LENGTH = 40;
 export const MAX_KEEP_REPLIES = 50;

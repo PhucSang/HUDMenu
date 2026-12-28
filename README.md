@@ -33,20 +33,24 @@ A **tab** has a name and an optional emoji. A **tracker** has:
 | --- | --- |
 | Name | Also used to suggest the JSON key (editable under *Advanced*) |
 | Prompt | What to track, how values change, and how long/format text should be; `{{char}}` and `{{user}}` macros work |
-| Data type | `Text` (a string of any length) or `Progress bar` (one or more bars with label, min, max and color) |
+| Data type | `Text` (one value, or a group of labelled fields in one card) or `Progress bar` (one or more bars with label, min, max and color) |
 | Icon | Emoji, or an uploaded image — resized to ≤128 px and stored as a file in your SillyTavern user files |
 
 Enable switches decide which trackers are actually sent to the AI; disabled ones stay configured but are excluded from the prompt and hidden from the HUD.
 
-### Text trackers
+### Text trackers (single value or a group of fields)
 
-A **Text** tracker stores a single string with no length limit — use it for a short value like a mood or a location, a paragraph of inner thoughts, a number written as text (e.g. money), or anything else. The prompt decides what to write and how long it should be. The AI returns a plain JSON string:
+A **Text** tracker stores text with no length limit — use it for a short value like a mood, a paragraph of inner thoughts, a number written as text (e.g. money), or anything else. The prompt decides what to write and how long it should be.
+
+A Text tracker can also group **several values in one card**: the tracker name becomes the group title (e.g. *World Status*) and each field is a labelled row inside that same block. Every tracker keeps its own icon. Add fields under **Fields → Add field** in the tracker editor; the prompt describes what each field should contain. With one field the AI returns a plain JSON string (unchanged from before); with two or more fields it returns an object keyed by the field keys:
 
 ````
 ```hud-menu
-{"mood": "curious", "thought": "I should ask about the relic.", "money": "$40"}
+{"mood": "curious", "money": "$40", "world_status": {"time": "Morning", "location": "Market", "weather": "Sunny"}}
 ```
 ````
+
+Trackers saved before text groups existed load as a one-field Text tracker (`Value`), so they keep working without changes.
 
 ### Progress bar trackers
 
