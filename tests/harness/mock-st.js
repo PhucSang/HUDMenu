@@ -11,6 +11,9 @@
         toasts: [],
         uploads: new Map(),
         templateRequests: [],
+        characters: [],
+        characterId: undefined,
+        groupId: undefined,
     };
 
     const eventTypes = {
@@ -46,6 +49,18 @@
         extensionSettings: state.extensionSettings,
         get chat() {
             return state.chat;
+        },
+        get characters() {
+            return state.characters;
+        },
+        get characterId() {
+            return state.characterId;
+        },
+        get groupId() {
+            return state.groupId;
+        },
+        getThumbnailUrl(type, file) {
+            return `/thumbnail?type=${type}&file=${encodeURIComponent(file)}`;
         },
         eventSource,
         eventTypes,

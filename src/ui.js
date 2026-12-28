@@ -15,6 +15,8 @@ import {
 } from './config.js';
 import {
     allIconPaths,
+    characterLinkKey,
+    characterMatchesLink,
     copyActiveProfile,
     createBlankProfile,
     createTab,
@@ -26,6 +28,7 @@ import {
     getSettings,
     isKeyTaken,
     isValidKey,
+    normalizeCharacterLinks,
     profileNameExists,
     renameProfile,
     saveSettings,
@@ -139,6 +142,8 @@ export function createHudUI(root, options = {}) {
     let sheet = null;
     let confirmResolve = null;
     let profileRenamingId = null;
+    let characterSheetOpen = false;
+    let characterQuery = '';
     let suppressClick = false;
     let drag = null;
     let layoutEditing = false;
@@ -805,6 +810,7 @@ export function createHudUI(root, options = {}) {
     function renderSettings() {
         const settings = getSettings();
         renderProfileSelect(settings);
+        renderProfileLinks(settings);
 
         const list = byId('hud_menu_settings_tabs');
         list.replaceChildren();
@@ -859,6 +865,7 @@ export function createHudUI(root, options = {}) {
         cancelLayoutDrag();
         if (sheet) closeTrackerSheet();
         closeProfileRenameDialog();
+        closeCharacterPicker();
         layoutEditing = false;
         editingTabId = null;
         activeTabId = null;
@@ -961,6 +968,209 @@ export function createHudUI(root, options = {}) {
         saveSettings();
         releaseIconPaths(stalePaths);
         afterProfileChange('Profile deleted');
+    }
+
+    /* ---------- Linked characters ---------- */
+
+    function characterDisplayName(character) {
+        const name = typeof character?.name === 'string' ? character.name.trim() : '';
+        if (name) return name;
+        const avatar = typeof character?.avatar === 'string' ? character.avatar.trim() : '';
+        if (avatar && avatar !== 'none') return avatar.replace(/\.[^.]+$/, '');
+        return 'Unnamed character';
+    }
+
+    function characterAvatarUrl(character) {
+        const avatar = typeof character?.avatar === 'string' ? character.avatar.trim() : '';
+        if (!avatar || avatar === 'none') return '';
+        try {
+            return options.getThumbnailUrl?.(avatar) || '';
+        } catch {
+            return '';
+        }
+    }
+
+    function appendCharacterAvatar(container, character) {
+        container.replaceChildren();
+        const url = characterAvatarUrl(character);
+        if (url) {
+            const img = document.createElement('img');
+            img.src = url;
+            img.alt = '';
+            img.loading = 'lazy';
+            img.addEventListener('error', () => {
+                container.replaceChildren(makeIcon('fa-solid fa-user'));
+            }, { once: true });
+            container.append(img);
+            return;
+        }
+        container.append(makeIcon('fa-solid fa-user'));
+    }
+
+    function getAvailableCharacters() {
+        let raw = [];
+        try {
+            raw = options.getCharacters?.() ?? [];
+        } catch {
+            raw = [];
+        }
+        const result = [];
+        const seen = new Set();
+        for (const character of Array.isArray(raw) ? raw : []) {
+            if (!character || typeof character !== 'object') continue;
+            const rawAvatar = typeof character.avatar === 'string' ? character.avatar.trim() : '';
+            const avatar = rawAvatar === 'none' ? '' : rawAvatar;
+            const name = typeof character.name === 'string' ? character.name.trim() : '';
+            if (!avatar && !name) continue;
+            const key = characterLinkKey({ avatar, name });
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            result.push({ avatar, name });
+        }
+        return result;
+    }
+
+    function characterOwner(settings, character) {
+        for (const profile of settings.profiles) {
+            if ((profile.characters ?? []).some(link => characterMatchesLink(link, character))) return profile;
+        }
+        return null;
+    }
+
+    function addCharacterLink(character) {
+        const settings = getSettings();
+        const profile = getActiveProfile(settings);
+        if (!profile) return;
+        const current = profile.characters ?? [];
+        if (current.some(link => characterMatchesLink(link, character))) return;
+        // A character card can be linked to only one profile, so claim it from the previous owner.
+        for (const other of settings.profiles) {
+            if (other === profile || !Array.isArray(other.characters)) continue;
+            other.characters = other.characters.filter(link => !characterMatchesLink(link, character));
+        }
+        const avatar = typeof character.avatar === 'string' && character.avatar !== 'none' ? character.avatar.trim() : '';
+        const name = typeof character.name === 'string' ? character.name.trim() : '';
+        profile.characters = normalizeCharacterLinks([...current, { avatar, name }]);
+        saveSettings();
+        renderProfileLinks(settings);
+        if (characterSheetOpen) renderCharacterList();
+    }
+
+    function removeCharacterLink(character) {
+        const settings = getSettings();
+        const profile = getActiveProfile(settings);
+        if (!profile) return;
+        const current = profile.characters ?? [];
+        const next = current.filter(link => !characterMatchesLink(link, character));
+        if (next.length === current.length) return;
+        profile.characters = next;
+        saveSettings();
+        renderProfileLinks(settings);
+        if (characterSheetOpen) renderCharacterList();
+    }
+
+    function renderProfileLinks(settings) {
+        const container = byId('hud_menu_profile_links');
+        if (!container) return;
+        const profile = getActiveProfile(settings);
+        const links = profile?.characters ?? [];
+        container.replaceChildren();
+        if (links.length === 0) {
+            container.append(make('div', 'hud-menu-hint', 'No linked characters yet.'));
+            return;
+        }
+        for (const link of links) {
+            const chip = make('div', 'hud-menu-character-chip');
+            const avatar = make('span', 'hud-menu-character-avatar');
+            appendCharacterAvatar(avatar, link);
+            const name = characterDisplayName(link);
+            const remove = make('button', 'hud-menu-character-remove interactable');
+            remove.type = 'button';
+            remove.title = `Unlink ${name}`;
+            remove.setAttribute('aria-label', `Unlink ${name}`);
+            remove.append(makeIcon('fa-solid fa-xmark'));
+            remove.addEventListener('click', () => removeCharacterLink(link));
+            chip.append(avatar, make('span', 'hud-menu-character-name', name), remove);
+            container.append(chip);
+        }
+    }
+
+    function renderCharacterList() {
+        const list = byId('hud_menu_character_list');
+        if (!list) return;
+        const settings = getSettings();
+        const active = getActiveProfile(settings);
+        const characters = getAvailableCharacters();
+        const query = characterQuery.trim().toLowerCase();
+        const visible = query
+            ? characters.filter(character => characterDisplayName(character).toLowerCase().includes(query))
+            : characters;
+        list.replaceChildren();
+
+        if (characters.length === 0) {
+            list.append(make('div', 'hud-menu-hint', 'No characters found. Add a character card in SillyTavern first.'));
+            return;
+        }
+        if (visible.length === 0) {
+            list.append(make('div', 'hud-menu-hint', 'No characters match your search.'));
+            return;
+        }
+
+        for (const character of visible) {
+            const isLinkedHere = Boolean(active)
+                && (active.characters ?? []).some(link => characterMatchesLink(link, character));
+            const owner = characterOwner(settings, character);
+
+            const row = make('label', 'hud-menu-character-option');
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.className = 'hud-menu-character-check';
+            input.checked = isLinkedHere;
+            input.addEventListener('change', () => {
+                if (input.checked) addCharacterLink(character);
+                else removeCharacterLink(character);
+            });
+
+            const avatar = make('span', 'hud-menu-character-avatar');
+            appendCharacterAvatar(avatar, character);
+
+            const main = make('span', 'hud-menu-character-option-main');
+            main.append(make('span', 'hud-menu-character-option-name', characterDisplayName(character)));
+            if (owner && owner.id !== active?.id) {
+                main.append(make('span', 'hud-menu-character-option-sub', `Linked to "${owner.name}"`));
+            } else if (isLinkedHere) {
+                main.append(make('span', 'hud-menu-character-option-sub', 'Linked to this profile'));
+            }
+
+            row.append(input, avatar, main);
+            list.append(row);
+        }
+    }
+
+    function openCharacterPicker() {
+        characterSheetOpen = true;
+        characterQuery = '';
+        const search = byId('hud_menu_character_search');
+        if (search) search.value = '';
+        renderCharacterList();
+        setHidden(byId('hud_menu_character_backdrop'), false);
+        setHidden(byId('hud_menu_character_sheet'), false);
+        const scroll = root.querySelector('#hud_menu_character_sheet .hud-menu-sheet-scroll');
+        if (scroll) scroll.scrollTop = 0;
+    }
+
+    function closeCharacterPicker() {
+        characterSheetOpen = false;
+        setHidden(byId('hud_menu_character_backdrop'), true);
+        setHidden(byId('hud_menu_character_sheet'), true);
+    }
+
+    function refreshProfile() {
+        resetProfileState();
+        if (!isOpen()) return;
+        if (view === 'tabEditor') setView('settings');
+        else if (view === 'settings') renderSettings();
+        else renderMain();
     }
 
     /* ---------- Tab editor ---------- */
@@ -1164,6 +1374,7 @@ export function createHudUI(root, options = {}) {
     function closeOverlay() {
         if (sheet) closeTrackerSheet();
         closeProfileRenameDialog();
+        closeCharacterPicker();
         cancelLayoutDrag();
         layoutEditing = false;
         byId('hud_menu_overlay').classList.add('hud-menu-hidden');
@@ -1913,6 +2124,14 @@ export function createHudUI(root, options = {}) {
             event.preventDefault();
             saveProfileRename();
         });
+        on('hud_menu_profile_link', 'click', openCharacterPicker);
+        on('hud_menu_character_close', 'click', closeCharacterPicker);
+        on('hud_menu_character_done', 'click', closeCharacterPicker);
+        on('hud_menu_character_backdrop', 'click', closeCharacterPicker);
+        on('hud_menu_character_search', 'input', (event) => {
+            characterQuery = event.target.value ?? '';
+            renderCharacterList();
+        });
         on('hud_menu_reset_fab', 'click', () => {
             const settings = getSettings();
             settings.ui.button = { x: null, y: null };
@@ -2116,6 +2335,11 @@ export function createHudUI(root, options = {}) {
                 event.preventDefault();
                 return;
             }
+            if (!byId('hud_menu_character_sheet').classList.contains('hud-menu-hidden')) {
+                closeCharacterPicker();
+                event.preventDefault();
+                return;
+            }
             if (sheet) {
                 closeTrackerSheet();
                 event.preventDefault();
@@ -2193,6 +2417,7 @@ export function createHudUI(root, options = {}) {
         }
         settleConfirm(false);
         closeTrackerSheet();
+        closeCharacterPicker();
     }
 
     return {
@@ -2201,6 +2426,7 @@ export function createHudUI(root, options = {}) {
         openOverlay,
         closeOverlay,
         toggleOverlay,
+        refreshProfile,
         isOpen,
         destroy,
     };

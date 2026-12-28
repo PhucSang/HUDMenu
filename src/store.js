@@ -29,6 +29,72 @@ import {
 
 const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
+const MAX_CHARACTER_LINKS = 200;
+
+/**
+ * Stable key for a linked character: avatar filename when available, otherwise the name.
+ * @param {{ avatar?: string, name?: string } | null | undefined} entry
+ * @returns {string}
+ */
+export function characterLinkKey(entry) {
+    const avatar = typeof entry?.avatar === 'string' ? entry.avatar.trim() : '';
+    if (avatar && avatar !== 'none') return `avatar:${avatar}`;
+    const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
+    return name ? `name:${name.toLowerCase()}` : '';
+}
+
+/**
+ * Whether a saved character link points at the given character.
+ * @param {{ avatar?: string, name?: string }} link
+ * @param {{ avatar?: string, name?: string }} character
+ */
+export function characterMatchesLink(link, character) {
+    const linkAvatar = typeof link?.avatar === 'string' ? link.avatar.trim() : '';
+    const charAvatar = typeof character?.avatar === 'string' ? character.avatar.trim() : '';
+    if (linkAvatar && linkAvatar !== 'none' && charAvatar && charAvatar !== 'none') {
+        return linkAvatar === charAvatar;
+    }
+    const linkName = typeof link?.name === 'string' ? link.name.trim().toLowerCase() : '';
+    const charName = typeof character?.name === 'string' ? character.name.trim().toLowerCase() : '';
+    return Boolean(linkName && charName) && linkName === charName;
+}
+
+/**
+ * Normalizes a profile's linked characters list: `[{ avatar, name }]`.
+ * @param {any} rawLinks
+ * @returns {{ avatar: string, name: string }[]}
+ */
+export function normalizeCharacterLinks(rawLinks) {
+    const links = [];
+    const seen = new Set();
+    for (const raw of Array.isArray(rawLinks) ? rawLinks : []) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        const rawAvatar = typeof raw.avatar === 'string' ? raw.avatar.trim().slice(0, 255) : '';
+        const avatar = rawAvatar === 'none' ? '' : rawAvatar;
+        const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 120) : '';
+        if (!avatar && !name) continue;
+        const key = characterLinkKey({ avatar, name });
+        if (seen.has(key)) continue;
+        seen.add(key);
+        links.push({ avatar, name });
+        if (links.length >= MAX_CHARACTER_LINKS) break;
+    }
+    return links;
+}
+
+/**
+ * Finds the profile linked to a character, if any.
+ * @param {object} settings
+ * @param {{ avatar?: string, name?: string } | null | undefined} character
+ */
+export function findProfileForCharacter(settings, character) {
+    if (!character || typeof character !== 'object') return null;
+    const profiles = Array.isArray(settings?.profiles) ? settings.profiles : [];
+    for (const profile of profiles) {
+        if ((profile.characters ?? []).some(link => characterMatchesLink(link, character))) return profile;
+    }
+    return null;
+}
 
 /**
  * Creates a short unique id such as `tr_a1b2c3d4`.
@@ -429,6 +495,7 @@ export function normalizeSettings(raw) {
     const rawProfiles = Array.isArray(raw.profiles) ? raw.profiles : null;
     const profiles = [];
     const usedProfileIds = new Set();
+    const claimedCharacters = [];
 
     if (rawProfiles) {
         for (const rawProfile of rawProfiles) {
@@ -437,10 +504,17 @@ export function normalizeSettings(raw) {
             while (usedProfileIds.has(id)) id = uid('pr');
             usedProfileIds.add(id);
             const rawName = typeof rawProfile.name === 'string' ? rawProfile.name.trim() : '';
+            // A character card can be linked to only one profile; the first profile keeps it.
+            const characters = normalizeCharacterLinks(rawProfile.characters).filter(link => {
+                if (claimedCharacters.some(claimed => characterMatchesLink(claimed, link))) return false;
+                claimedCharacters.push(link);
+                return true;
+            });
             profiles.push({
                 id,
                 name: (rawName || `Profile ${profiles.length + 1}`).slice(0, MAX_PROFILE_NAME_LENGTH),
                 tabs: normalizeTabs(rawProfile.tabs),
+                characters,
             });
         }
     }
@@ -451,13 +525,13 @@ export function normalizeSettings(raw) {
         if (legacyTabs.length > 0) {
             let id = uid('pr');
             while (usedProfileIds.has(id)) id = uid('pr');
-            profiles.push({ id, name: 'Default', tabs: legacyTabs });
+            profiles.push({ id, name: 'Default', tabs: legacyTabs, characters: [] });
         }
     }
 
     // There is always at least one profile, even if it is blank.
     if (profiles.length === 0) {
-        profiles.push({ id: uid('pr'), name: 'New Profile 1', tabs: [] });
+        profiles.push({ id: uid('pr'), name: 'New Profile 1', tabs: [], characters: [] });
     }
 
     raw.profiles = profiles;
@@ -558,6 +632,7 @@ export function createBlankProfile(settings) {
         id: uid('pr'),
         name: nextNewProfileName(settings.profiles),
         tabs: [],
+        characters: [],
     };
     settings.profiles.push(profile);
     settings.activeProfileId = profile.id;
@@ -571,10 +646,12 @@ export function createBlankProfile(settings) {
 export function copyActiveProfile(settings) {
     const source = getActiveProfile(settings);
     if (!source) return null;
+    // Character links are not copied: a character card belongs to at most one profile.
     const profile = {
         id: uid('pr'),
         name: nextCopyProfileName(settings.profiles, source.name),
         tabs: structuredClone(source.tabs),
+        characters: [],
     };
     settings.profiles.push(profile);
     settings.activeProfileId = profile.id;
@@ -611,6 +688,7 @@ export function deleteProfile(settings, profileId) {
             id: uid('pr'),
             name: nextNewProfileName([], [removed?.name]),
             tabs: [],
+            characters: [],
         };
         settings.profiles.push(replacement);
     }

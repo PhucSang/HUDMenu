@@ -752,6 +752,187 @@
     background: var(--hud-surface-strong);
 }
 
+/* ---------- Linked characters ---------- */
+
+#hud_menu_root .hud-menu-profile-links {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 4px;
+}
+
+#hud_menu_root .hud-menu-profile-links-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+#hud_menu_root .hud-menu-profile-links-head .hud-menu-btn {
+    min-height: 38px;
+    padding: 7px 12px;
+    font-size: 13px;
+}
+
+#hud_menu_root .hud-menu-character-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+#hud_menu_root .hud-menu-character-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 4px 4px 4px 5px;
+    border-radius: 999px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+}
+
+#hud_menu_root .hud-menu-character-avatar {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--hud-surface-strong);
+    font-size: 12px;
+    opacity: 0.9;
+}
+
+#hud_menu_root .hud-menu-character-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+#hud_menu_root .hud-menu-character-name {
+    min-width: 0;
+    max-width: 170px;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#hud_menu_root .hud-menu-character-remove {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    font-size: 11px;
+    opacity: 0.75;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#hud_menu_root .hud-menu-character-remove:active {
+    background: var(--hud-surface-strong);
+    opacity: 1;
+}
+
+/* Character picker sheet */
+
+#hud_menu_root .hud-menu-character-search {
+    flex: none;
+    padding: 6px 16px 2px;
+}
+
+#hud_menu_root .hud-menu-character-search input {
+    width: 100%;
+    min-height: 42px;
+    padding: 9px 12px;
+    margin: 0;
+    border-radius: 10px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+    color: inherit;
+    font-size: 16px;
+    line-height: 1.35;
+    outline: none;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+#hud_menu_root .hud-menu-character-search input:focus {
+    border-color: var(--hud-accent);
+}
+
+#hud_menu_root .hud-menu-character-search input::placeholder {
+    color: inherit;
+    opacity: 0.42;
+}
+
+#hud_menu_root .hud-menu-character-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#hud_menu_root .hud-menu-character-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#hud_menu_root .hud-menu-character-option:has(.hud-menu-character-check:checked) {
+    border-color: var(--hud-accent);
+}
+
+#hud_menu_root .hud-menu-character-check {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--hud-accent);
+}
+
+#hud_menu_root .hud-menu-character-option-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+#hud_menu_root .hud-menu-character-option-name {
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#hud_menu_root .hud-menu-character-option-sub {
+    font-size: 12px;
+    opacity: 0.68;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 #hud_menu_root .hud-menu-list {
     display: flex;
     flex-direction: column;

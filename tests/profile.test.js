@@ -5,9 +5,12 @@ import {
     activeTabs,
     allIconPaths,
     allTrackers,
+    characterLinkKey,
+    characterMatchesLink,
     copyActiveProfile,
     createBlankProfile,
     deleteProfile,
+    findProfileForCharacter,
     findTab,
     getActiveProfile,
     nextCopyProfileName,
@@ -268,4 +271,102 @@ test('allIconPaths collects tracker and field icons across every profile once', 
     });
     const paths = allIconPaths(settings).sort();
     assert.deepEqual(paths, ['/user/files/other.png', '/user/files/shared.png', '/user/files/tracker.png']);
+});
+
+test('normalizeSettings stores linked characters and keeps each card in one profile', () => {
+    const settings = normalizeSettings({
+        profiles: [
+            {
+                id: 'p1',
+                name: 'RPG',
+                tabs: [],
+                characters: [
+                    { avatar: 'hero.png', name: 'Hero' },
+                    { avatar: 'hero.png', name: 'Hero' },
+                    { avatar: 'none', name: 'Mage' },
+                    { avatar: '', name: '' },
+                    null,
+                    'bad',
+                ],
+            },
+            {
+                id: 'p2',
+                name: 'Slice of Life',
+                tabs: [],
+                characters: [
+                    { avatar: 'hero.png', name: 'Hero' },
+                    { avatar: 'neighbor.png', name: 'Neighbor' },
+                ],
+            },
+        ],
+    });
+
+    // Duplicates and invalid entries are dropped; the first profile keeps a shared card.
+    assert.deepEqual(settings.profiles[0].characters, [
+        { avatar: 'hero.png', name: 'Hero' },
+        { avatar: '', name: 'Mage' },
+    ]);
+    assert.deepEqual(settings.profiles[1].characters, [
+        { avatar: 'neighbor.png', name: 'Neighbor' },
+    ]);
+
+    // Missing lists become empty arrays and survive JSON persistence.
+    const fresh = normalizeSettings({});
+    assert.deepEqual(fresh.profiles[0].characters, []);
+    const saved = JSON.parse(JSON.stringify(fresh));
+    assert.deepEqual(saved.profiles[0].characters, []);
+
+    // A profile can hold at most 200 linked characters.
+    const many = Array.from({ length: 230 }, (_, index) => ({ avatar: `c${index}.png`, name: `C${index}` }));
+    const capped = normalizeSettings({ profiles: [{ id: 'p', name: 'P', tabs: [], characters: many }] });
+    assert.equal(capped.profiles[0].characters.length, 200);
+});
+
+test('characterMatchesLink prefers avatars and findProfileForCharacter picks the linked profile', () => {
+    assert.equal(characterMatchesLink({ avatar: 'a.png', name: 'A' }, { avatar: 'a.png', name: 'Renamed' }), true);
+    assert.equal(characterMatchesLink({ avatar: 'a.png', name: 'A' }, { avatar: 'b.png', name: 'A' }), false);
+    // Without an avatar on one side, the name decides (case-insensitive, trimmed).
+    assert.equal(characterMatchesLink({ avatar: '', name: 'Mage' }, { avatar: 'x.png', name: ' mage ' }), true);
+    assert.equal(characterMatchesLink({ avatar: '', name: 'Mage' }, { avatar: 'x.png', name: 'Other' }), false);
+    assert.equal(characterMatchesLink({ avatar: 'a.png', name: 'A' }, null), false);
+    assert.equal(characterLinkKey({ avatar: 'a.png', name: 'A' }), 'avatar:a.png');
+    assert.equal(characterLinkKey({ avatar: 'none', name: 'Mage' }), 'name:mage');
+
+    const settings = normalizeSettings({
+        activeProfileId: 'p1',
+        profiles: [
+            { id: 'p1', name: 'RPG', tabs: [], characters: [{ avatar: 'hero.png', name: 'Hero' }] },
+            { id: 'p2', name: 'Slice of Life', tabs: [], characters: [{ avatar: 'neighbor.png', name: 'Neighbor' }] },
+        ],
+    });
+    assert.equal(findProfileForCharacter(settings, { avatar: 'hero.png', name: 'Hero' }).id, 'p1');
+    assert.equal(findProfileForCharacter(settings, { avatar: 'neighbor.png', name: 'Neighbor' }).id, 'p2');
+    assert.equal(findProfileForCharacter(settings, { avatar: 'stranger.png', name: 'Stranger' }), null);
+    assert.equal(findProfileForCharacter(settings, null), null);
+});
+
+test('copying, creating and replacing profiles do not copy character links', () => {
+    const settings = normalizeSettings({
+        activeProfileId: 'p1',
+        profiles: [{
+            id: 'p1',
+            name: 'RPG',
+            tabs: [sampleTab()],
+            characters: [{ avatar: 'hero.png', name: 'Hero' }],
+        }],
+    });
+
+    const copy = copyActiveProfile(settings);
+    assert.equal(copy.name, 'RPG Copy (1)');
+    assert.deepEqual(copy.characters, []);
+    assert.deepEqual(settings.profiles[0].characters, [{ avatar: 'hero.png', name: 'Hero' }]);
+
+    settings.activeProfileId = 'p1';
+    const blank = createBlankProfile(settings);
+    assert.deepEqual(blank.characters, []);
+
+    settings.activeProfileId = 'p1';
+    deleteProfile(settings, 'p1');
+    assert.equal(settings.profiles.length, 2);
+    assert.equal(settings.profiles.some(profile => (profile.characters ?? []).length > 0), false);
 });

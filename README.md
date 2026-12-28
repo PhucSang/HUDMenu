@@ -3,7 +3,7 @@
 A mobile-first UI extension for [SillyTavern](https://github.com/SillyTavern/SillyTavern) (tested with 1.20.x). It adds a draggable floating button that opens a full-screen HUD: horizontal tabs with cards that show values your AI is asked to track — HP, mood, location, inner thoughts, whatever you define.
 
 - **Read-only main page** — cards only, so accidental taps can't change anything. Editing happens in a separate Settings page, and card arrangement only changes in an explicit *Customize layout* mode.
-- **Profiles** — every profile is a save file for a whole HUD Menu: its own tabs, trackers and card layout. Switch between profiles from Settings, and create, rename, copy or delete them there. All profiles are shared by every chat and character.
+- **Profiles** — every profile is a save file for a whole HUD Menu: its own tabs, trackers and card layout. Switch between profiles from Settings, create, rename, copy or delete them, and link one or more character cards to a profile so it is selected automatically when you chat with that character.
 - **You define the trackers** — each profile holds its own tabs and trackers, each with a name, a prompt, a data type, and an optional icon.
 - **Two data types** — **Text** (free-form text of any length) or **Progress bar** (one or more bars for a single value, or one card per subject with a fixed list of names or subjects discovered from the story).
 - **Hidden JSON contract** — every AI reply ends with an invisible fenced JSON block that SillyTavern never shows in chat. The HUD parses it and updates the cards.
@@ -36,6 +36,8 @@ Settings → **Profile** has a dropdown to choose the active profile and four bu
 - **Delete** (trash) asks for confirmation and removes the selected profile. If it was the only profile, a blank profile takes its place (named `New Profile 1`, or the next free number), so there is always at least one profile.
 
 Each profile's tabs, trackers and layout are independent: switching the dropdown changes the HUD, the layout and the prompt sent to the AI. Settings from older versions (before profiles) are moved into a profile named **Default** automatically.
+
+**Linked characters**: tap **Link characters** under the profile dropdown to open a searchable list of your SillyTavern character cards and tick any that should use this profile — for example, your RPG card with HP/MP trackers or a slice-of-life card with a different layout. Linked cards appear as chips with an avatar and an × button to unlink them. A character card can be linked to one profile at a time: ticking it for another profile moves the link there. When you open a chat with a linked character, that profile is selected automatically (HUD, layout and the prompt sent to the AI switch with it). Unlinked characters and group chats leave the current profile as it is. Links follow the character's avatar file, so renaming the card keeps the link; copying or creating a profile does not copy its links.
 
 ### Tabs and trackers
 

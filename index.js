@@ -6,7 +6,7 @@ import {
     PROMPT_KEY,
     TEMPLATE_ID,
 } from './src/config.js';
-import { allIconPaths, allTrackers, getSettings, normalizeSettings } from './src/store.js';
+import { allIconPaths, allTrackers, findProfileForCharacter, getSettings, normalizeSettings, saveSettings } from './src/store.js';
 import { buildHudPrompt } from './src/prompt.js';
 import { computeState, createEmptyState } from './src/state.js';
 import { stripHudBlocks } from './src/parser.js';
@@ -52,6 +52,50 @@ function resetSnapshot() {
     ui?.setSnapshot(snapshot);
 }
 
+/**
+ * Character currently open in a single-character chat, or null for groups and empty chats.
+ */
+function getCurrentCharacter() {
+    try {
+        const context = getContext();
+        const groupId = context.groupId;
+        if (groupId !== undefined && groupId !== null && groupId !== '') return null;
+        const characterId = context.characterId;
+        if (characterId === undefined || characterId === null || characterId === '') return null;
+        const characters = context.characters;
+        if (!Array.isArray(characters)) return null;
+        return characters[characterId] ?? null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Selects the profile linked to the character of the current chat, if any.
+ * @param {{ notify?: boolean }} [options]
+ */
+function syncProfileToCharacter({ notify = true } = {}) {
+    try {
+        const settings = getSettings();
+        const profile = findProfileForCharacter(settings, getCurrentCharacter());
+        if (!profile || settings.activeProfileId === profile.id) return false;
+        settings.activeProfileId = profile.id;
+        saveSettings();
+        ui?.refreshProfile?.();
+        if (notify) {
+            try {
+                globalThis.toastr?.info?.(`HUD profile: ${profile.name}`);
+            } catch {
+                // Notifications are optional.
+            }
+        }
+        return true;
+    } catch (error) {
+        console.error(`[${MODULE_NAME}] Failed to select the profile for this character`, error);
+        return false;
+    }
+}
+
 function refreshPrompt() {
     try {
         const context = getContext();
@@ -90,10 +134,17 @@ function registerEvents(context) {
         if (type) context.eventSource.on(type, handler);
     };
 
-    for (const name of ['CHAT_CHANGED', 'CHAT_CREATED', 'CHAT_DELETED']) {
+    on('CHAT_CHANGED', () => {
+        // SillyTavern's clearChat() empties every extension prompt when a chat is opened
+        // or created, so put the HUD prompt back before the next generation.
+        syncProfileToCharacter();
+        refreshPrompt();
+        resetSnapshot();
+        scheduleRecompute();
+    });
+
+    for (const name of ['CHAT_CREATED', 'CHAT_DELETED']) {
         on(name, () => {
-            // SillyTavern's clearChat() empties every extension prompt when a chat is opened
-            // or created, so put the HUD prompt back before the next generation.
             refreshPrompt();
             resetSnapshot();
             scheduleRecompute();
@@ -154,6 +205,21 @@ async function initUI(context) {
         getSnapshot: () => snapshot,
         requestRecompute: () => recomputeNow(),
         onTrackersChanged: () => refreshPrompt(),
+        getCharacters: () => {
+            try {
+                const characters = getContext().characters;
+                return Array.isArray(characters) ? characters : [];
+            } catch {
+                return [];
+            }
+        },
+        getThumbnailUrl: (avatar) => {
+            try {
+                return getContext().getThumbnailUrl?.('avatar', avatar) ?? '';
+            } catch {
+                return '';
+            }
+        },
     });
     ui.init();
     recomputeNow();
@@ -170,6 +236,7 @@ export function onActivate() {
     try {
         const context = getContext();
         getSettings();
+        syncProfileToCharacter({ notify: false });
         refreshPrompt();
         registerFormatterHook(context);
         registerEvents(context);
