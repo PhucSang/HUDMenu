@@ -5,7 +5,7 @@ A mobile-first UI extension for [SillyTavern](https://github.com/SillyTavern/Sil
 - **Read-only main page** — cards only, so accidental taps can't change anything. Editing happens in a separate Settings page, and card arrangement only changes in an explicit *Customize layout* mode.
 - **Profiles** — every profile is a save file for a whole HUD Menu: its own tabs, trackers and card layout. Switch between profiles from Settings, create, rename, copy or delete them, and link one or more character cards to a profile so it is selected automatically when you chat with that character.
 - **You define the trackers** — each profile holds its own tabs and trackers, each with a name, a prompt, a data type, and an optional icon.
-- **Two data types** — **Text** (free-form text of any length) or **Progress bar** (one or more bars for a single value, or one card per subject with a fixed list of names or subjects discovered from the story).
+- **Three data types** — **Text** (free-form text of any length), **Progress bar** (one or more bars for a single value, or one card per subject with a fixed list of names or subjects discovered from the story), or **Group** (several related trackers of different types bundled into one card with a single shared prompt).
 - **Hidden JSON contract** — every AI reply ends with an invisible fenced JSON block that SillyTavern never shows in chat. The HUD parses it and updates the cards.
 
 ## Install
@@ -47,8 +47,8 @@ A **tab** has a name and an optional emoji. A **tracker** has:
 | --- | --- |
 | Name | Also used to suggest the JSON key (editable under *Advanced*) |
 | Prompt | What to track, how values change, and how long/format text should be; `{{char}}` and `{{user}}` macros work |
-| Data type | `Text` (one value, or a group of labelled fields in one card) or `Progress bar` (one or more bars with label, min, max and color) |
-| Icon | Emoji, or an uploaded image — resized to ≤128 px and stored as a file in your SillyTavern user files (each field of a Text group can also have its own icon) |
+| Data type | `Text` (one value, or a group of labelled fields in one card), `Progress bar` (one or more bars with label, min, max and color) or `Group` (a bundle of Text and Progress bar items sharing one card and prompt) |
+| Icon | Emoji, or an uploaded image — resized to ≤128 px and stored as a file in your SillyTavern user files (each field of a Text group, and each Text item field inside a Group, can also have its own icon) |
 
 Enable switches decide which trackers are actually sent to the AI; disabled ones stay configured but are excluded from the prompt and hidden from the HUD.
 
@@ -89,6 +89,37 @@ Examples:
 ```
 ````
 
+### Group trackers
+
+A **Group** bundles several related trackers of different types into **one card** with **one shared prompt**. For example, a character card can show a name and status as text and HP and MP as bars in the same block:
+
+```
+Max Henderson
+  Name     Max Henderson
+  HP       80 / 100
+  MP       30 / 50
+  Status   healthy
+```
+
+Configure it in the tracker editor:
+
+- **Name** is the title of the group card.
+- **Prompt** describes the whole group — what each item is and how the values change.
+- Data type **Group** shows a **Group items** list that starts with one dropdown reading **Choose Data Type**. Press **+ Add item** to add more dropdowns. Each dropdown offers the existing data types — **Text** or **Progress bar** — and picking one opens that type's settings for the item:
+  - **Text**: item name, plus its own **Fields** list (one field = plain text, two or more fields = labelled rows with their own icons).
+  - **Progress bar**: item name, plus its own **Bars** and **Subjects** settings (Single, Fixed names or From story).
+- Items keep their order, can be removed with the trash button, and a group can hold up to 20 items.
+
+The group is stored under its own JSON key as an object keyed by the item keys. Text items are strings (or objects of fields when they have two or more fields); Progress bar items are numbers (one bar), objects of bar keys (several bars) or objects keyed by subject names when the item uses subjects. For example:
+
+````
+```hud-menu
+{"max_henderson": {"name": "Max Henderson", "hp": 80, "mp": 30, "status": "healthy"}}
+```
+````
+
+The AI is told the key, type and range of every item, and the group prompt explains the rules. Missing or invalid items keep their previous value independently and the group card shows a warning, just like other trackers.
+
 Older settings are migrated automatically: `number` with display *value*, `text` and `prose` become **Text**; `number` with display *bar* and `subject` trackers become **Progress bar**. Units are not a separate field anymore — include them in the prompt or as part of the text value.
 
 ### Customizing the layout
@@ -121,7 +152,7 @@ Each turn, SillyTavern inserts an invisible instruction asking the AI to append 
 ### Notes and limitations
 
 - The hidden block is still plain text in the message: it is visible in the **message edit box**, and inside the chat's `.jsonl` file on disk.
-- Uploaded icons (tracker icons and field icons) are saved via SillyTavern's file API into your own user files (`/user/files/...`); they are deleted again when you replace or remove the icon, delete the field/tracker/profile that used it, or clean the extension's data (copied profiles share the same icon files, so a file is only removed once no profile references it). Nothing is sent anywhere else, and no API keys are used.
+- Uploaded icons (tracker icons and field icons, including icons on Text items inside a Group) are saved via SillyTavern's file API into your own user files (`/user/files/...`); they are deleted again when you replace or remove the icon, delete the field/tracker/profile that used it, or clean the extension's data (copied profiles share the same icon files, so a file is only removed once no profile references it). Nothing is sent anywhere else, and no API keys are used.
 - All tracker/tab configuration lives in SillyTavern's own settings store (`extensionSettings.hud_menu`) and is saved with your normal settings.
 - Disabling the extension removes the button, the prompt and the UI. The display hook itself can only be dropped by reloading the page (SillyTavern reloads when extensions are toggled).
 

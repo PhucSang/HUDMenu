@@ -137,6 +137,7 @@
                 <div id="hud_menu_tr_type" class="hud-menu-seg" role="group" aria-label="Data type">
                     <button type="button" class="hud-menu-seg-btn interactable" data-value="text">Text</button>
                     <button type="button" class="hud-menu-seg-btn interactable" data-value="bar">Progress bar</button>
+                    <button type="button" class="hud-menu-seg-btn interactable" data-value="group">Group</button>
                 </div>
                 <div id="hud_menu_tr_type_hint" class="hud-menu-hint"></div>
             </div>
@@ -187,6 +188,16 @@
                         </div>
                     </div>
                     <div class="hud-menu-hint">Leave both empty to keep every subject the story introduces. Max subjects limits how many cards are shown; Keep for drops a subject after that many AI replies without it.</div>
+                </div>
+            </div>
+            <div id="hud_menu_tr_group_opts" class="hud-menu-hidden">
+                <div class="hud-menu-field">
+                    <div class="hud-menu-label">Group items</div>
+                    <div id="hud_menu_tr_group_items" class="hud-menu-group-items"></div>
+                    <button id="hud_menu_tr_group_add" class="hud-menu-btn interactable" type="button">
+                        <i class="fa-solid fa-plus" aria-hidden="true"></i> Add item
+                    </button>
+                    <div class="hud-menu-hint">Each item picks a data type (Text or Progress bar) and gets its own settings. The prompt above is shared by the whole group.</div>
                 </div>
             </div>
             <div class="hud-menu-field">

@@ -22,7 +22,7 @@ export const EXTENSION_PATH = 'third-party/HUDMenu';
 /** Template id passed to renderExtensionTemplateAsync(). */
 export const TEMPLATE_ID = 'templates/hud';
 
-export const TRACKER_TYPES = Object.freeze(['text', 'bar']);
+export const TRACKER_TYPES = Object.freeze(['text', 'bar', 'group']);
 
 /** Where the subject list of a bar tracker comes from. */
 export const SUBJECT_SOURCES = Object.freeze(['single', 'fixed', 'dynamic']);
@@ -32,6 +32,7 @@ export const METER_COLORS = Object.freeze(['#4caf6e', '#e88b3a', '#4f8ff7', '#e0
 
 export const MAX_BARS = 9;
 export const MAX_FIELDS = 12;
+export const MAX_GROUP_ITEMS = 20;
 export const MAX_SUBJECTS = 30;
 export const MAX_SUBJECT_NAME_LENGTH = 40;
 export const MAX_KEEP_REPLIES = 50;

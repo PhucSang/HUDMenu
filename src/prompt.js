@@ -28,21 +28,22 @@ function fieldsOf(tracker) {
     return list.length > 0 ? list : [{ key: 'value', label: 'Value' }];
 }
 
+function childrenOf(tracker) {
+    return (Array.isArray(tracker?.children) ? tracker.children : [])
+        .filter(child => child && typeof child === 'object' && typeof child.key === 'string' && child.key);
+}
+
 function describeKind(tracker) {
+    if (tracker.type === 'group') {
+        const count = childrenOf(tracker).length;
+        return `group, ${count} item${count === 1 ? '' : 's'}`;
+    }
     if (tracker.type === 'bar') return 'progress bar';
     const count = fieldsOf(tracker).length;
     return count > 1 ? `text group, ${count} fields` : 'text';
 }
 
-function skeletonValue(tracker) {
-    if (tracker.type !== 'bar') {
-        const fields = fieldsOf(tracker);
-        if (fields.length <= 1) return '';
-        const sample = {};
-        for (const field of fields) sample[field.key] = '';
-        return sample;
-    }
-
+function barSkeleton(tracker) {
     const bars = barsOf(tracker);
     const sample = {};
     for (const bar of bars) sample[bar.key] = 0;
@@ -55,6 +56,31 @@ function skeletonValue(tracker) {
         ? oneLine(cfg.names[0])
         : 'Name';
     return { [sampleName]: sample };
+}
+
+function childSkeleton(child) {
+    if (child.type === 'bar') return barSkeleton(child);
+    const fields = fieldsOf(child);
+    if (fields.length <= 1) return '';
+    const sample = {};
+    for (const field of fields) sample[field.key] = '';
+    return sample;
+}
+
+function skeletonValue(tracker) {
+    if (tracker.type === 'group') {
+        const sample = {};
+        for (const child of childrenOf(tracker)) sample[child.key] = childSkeleton(child);
+        return sample;
+    }
+    if (tracker.type !== 'bar') {
+        const fields = fieldsOf(tracker);
+        if (fields.length <= 1) return '';
+        const sample = {};
+        for (const field of fields) sample[field.key] = '';
+        return sample;
+    }
+    return barSkeleton(tracker);
 }
 
 function describeBars(tracker) {
@@ -99,6 +125,119 @@ function describeTextFields(tracker) {
     return [`  - Fields of "${tracker.key}": ${list}. Output an object of strings using these field keys.`];
 }
 
+function describeGroup(tracker) {
+    const children = childrenOf(tracker);
+    const lines = [`  - Items of "${tracker.key}": output an object using these item keys:`];
+    if (children.length === 0) {
+        lines.push('    - (no items configured; output an empty object)');
+        return lines;
+    }
+
+    for (const child of children) {
+        const label = oneLine(child.label) || child.key;
+        if (child.type === 'bar') {
+            const source = sourceOf(child);
+            const bars = barsOf(child);
+            if (source === 'single') {
+                if (bars.length === 1) {
+                    lines.push(`    - "${child.key}" (${label}, progress bar): range ${formatBound(bars[0].min)} to ${formatBound(bars[0].max)}. Output a plain JSON number.`);
+                } else {
+                    const barList = bars
+                        .map(bar => `"${bar.key}" (${oneLine(bar.label) || bar.key}, ${formatBound(bar.min)} to ${formatBound(bar.max)})`)
+                        .join(', ');
+                    lines.push(`    - "${child.key}" (${label}, progress bar): bars ${barList}. Output an object of plain numbers using these bar keys.`);
+                }
+                continue;
+            }
+            lines.push(`    - "${child.key}" (${label}, progress bar with subjects):`);
+            lines.push(...describeBars(child).map(line => `    ${line}`));
+        } else {
+            const fields = fieldsOf(child);
+            if (fields.length <= 1) {
+                lines.push(`    - "${child.key}" (${label}, text): output a string of any length.`);
+            } else {
+                const list = fields
+                    .map(field => `"${field.key}" (${oneLine(field.label) || field.key})`)
+                    .join(', ');
+                lines.push(`    - "${child.key}" (${label}, text group, ${fields.length} fields): fields ${list}. Output an object of strings using these field keys.`);
+            }
+        }
+    }
+    return lines;
+}
+
+function currentBarValue(tracker, value) {
+    const bars = barsOf(tracker);
+    const source = sourceOf(tracker);
+
+    if (source === 'single') {
+        const barValues = value?.bars && typeof value.bars === 'object' ? value.bars : {};
+        const map = {};
+        let hasAny = false;
+        for (const bar of bars) {
+            const num = barValues[bar.key];
+            if (typeof num === 'number' && Number.isFinite(num)) {
+                map[bar.key] = num;
+                hasAny = true;
+            }
+        }
+        if (!hasAny) return undefined;
+        return bars.length === 1 ? map[bars[0].key] : map;
+    }
+
+    const subjects = Array.isArray(value?.subjects) ? value.subjects : [];
+    const map = {};
+    for (const subject of subjects) {
+        const barMap = {};
+        let hasAny = false;
+        for (const bar of bars) {
+            const num = subject?.values?.[bar.key];
+            if (typeof num === 'number' && Number.isFinite(num)) {
+                barMap[bar.key] = num;
+                hasAny = true;
+            }
+        }
+        if (hasAny && subject?.name) map[subject.name] = barMap;
+    }
+    return Object.keys(map).length > 0 ? map : undefined;
+}
+
+function currentChildValue(child, value) {
+    if (child.type === 'bar') return currentBarValue(child, value);
+    const fields = fieldsOf(child);
+    if (fields.length > 1) {
+        const fieldValues = value?.fields && typeof value.fields === 'object' ? value.fields : {};
+        const map = {};
+        let hasAny = false;
+        for (const field of fields) {
+            const text = fieldValues[field.key];
+            if (typeof text === 'string') {
+                map[field.key] = text;
+                hasAny = true;
+            }
+        }
+        return hasAny ? map : undefined;
+    }
+    return value !== null && value !== undefined ? value : undefined;
+}
+
+function currentValueOf(tracker, value) {
+    if (tracker.type === 'group') {
+        const childValues = value?.children && typeof value.children === 'object' ? value.children : {};
+        const map = {};
+        let hasAny = false;
+        for (const child of childrenOf(tracker)) {
+            const childValue = currentChildValue(child, childValues[child.key]);
+            if (childValue !== undefined) {
+                map[child.key] = childValue;
+                hasAny = true;
+            }
+        }
+        return hasAny ? map : undefined;
+    }
+    return currentChildValue(tracker, value);
+}
+
 /**
  * Extracts the latest recorded values that can be echoed back to the AI.
  * @param {object[]} trackers
@@ -109,58 +248,9 @@ export function currentValuesOf(trackers, values) {
     if (!values || typeof values !== 'object') return result;
 
     for (const tracker of trackers) {
-        const value = values[tracker.key];
-        if (tracker.type === 'bar') {
-            const bars = barsOf(tracker);
-            const source = sourceOf(tracker);
-
-            if (source === 'single') {
-                const barValues = value?.bars && typeof value.bars === 'object' ? value.bars : {};
-                const map = {};
-                let hasAny = false;
-                for (const bar of bars) {
-                    const num = barValues[bar.key];
-                    if (typeof num === 'number' && Number.isFinite(num)) {
-                        map[bar.key] = num;
-                        hasAny = true;
-                    }
-                }
-                if (hasAny) result[tracker.key] = bars.length === 1 ? map[bars[0].key] : map;
-            } else {
-                const subjects = Array.isArray(value?.subjects) ? value.subjects : [];
-                const map = {};
-                for (const subject of subjects) {
-                    const barMap = {};
-                    let hasAny = false;
-                    for (const bar of bars) {
-                        const num = subject?.values?.[bar.key];
-                        if (typeof num === 'number' && Number.isFinite(num)) {
-                            barMap[bar.key] = num;
-                            hasAny = true;
-                        }
-                    }
-                    if (hasAny && subject?.name) map[subject.name] = barMap;
-                }
-                if (Object.keys(map).length > 0) result[tracker.key] = map;
-            }
-        } else {
-            const fields = fieldsOf(tracker);
-            if (fields.length > 1) {
-                const fieldValues = value?.fields && typeof value.fields === 'object' ? value.fields : {};
-                const map = {};
-                let hasAny = false;
-                for (const field of fields) {
-                    const text = fieldValues[field.key];
-                    if (typeof text === 'string') {
-                        map[field.key] = text;
-                        hasAny = true;
-                    }
-                }
-                if (hasAny) result[tracker.key] = map;
-            } else if (value !== null && value !== undefined) {
-                result[tracker.key] = value;
-            }
-        }
+        if (!tracker || typeof tracker.key !== 'string') continue;
+        const current = currentValueOf(tracker, values[tracker.key]);
+        if (current !== undefined) result[tracker.key] = current;
     }
 
     return result;
@@ -199,6 +289,7 @@ export function buildHudPrompt(trackers, values) {
     lines.push('- "text" keys with several fields: an object whose keys are the field keys listed below; each value is a string of any length.');
     lines.push('- Progress-bar keys with no subjects: a plain JSON number for a one-bar tracker, or an object of plain JSON numbers keyed by the bar keys listed below for a multi-bar tracker.');
     lines.push('- Progress-bar keys with subjects: an object whose keys are subject names; each subject value is an object of plain JSON numbers using the bar keys listed for that tracker.');
+    lines.push('- Group keys: an object using the item keys listed for that group; each item value is a string, number or object as described for that item.');
     lines.push('- Keep the JSON valid: double quotes, no comments, no trailing commas.');
     lines.push('- Start each block from the Current values below. Carry them forward: keep every value that the latest events do not change, and never reset or reroll a value unless the story requires it.');
     lines.push('- When a tracker\'s instructions involve a calculation (e.g. adding or subtracting when another value reaches a threshold), calculate it from the Current values.');
@@ -217,7 +308,8 @@ export function buildHudPrompt(trackers, values) {
         const label = oneLine(tracker.label) || tracker.key;
         const prompt = oneLine(tracker.prompt) || label;
         lines.push(`- "${tracker.key}" | ${label} (${describeKind(tracker)}): ${prompt}`);
-        if (tracker.type === 'bar') lines.push(...describeBars(tracker));
+        if (tracker.type === 'group') lines.push(...describeGroup(tracker));
+        else if (tracker.type === 'bar') lines.push(...describeBars(tracker));
         else lines.push(...describeTextFields(tracker));
     }
 

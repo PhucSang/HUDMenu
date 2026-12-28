@@ -52,6 +52,11 @@ export function defaultSize(tracker, width = REFERENCE_LAYOUT_WIDTH) {
     if (tracker?.kind === 'bar-empty' || tracker?.type === 'bar-empty') {
         return { w: full, h: rowsToPx(1) };
     }
+    if (tracker?.type === 'group') {
+        const items = Math.max(1, Number(tracker.childCount) || 1);
+        const rows = Math.max(2, Math.min(6, Math.ceil(items / 2) + 1));
+        return { w: full, h: rowsToPx(rows) };
+    }
     if (tracker?.type === 'bar') {
         const bars = Math.max(1, Number(tracker.barCount) || 1);
         const rows = 2 + Math.ceil(Math.max(0, bars - 3) / 2);

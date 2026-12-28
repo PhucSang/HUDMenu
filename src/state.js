@@ -127,6 +127,10 @@ export function emptySubjectState(tracker) {
  * @param {object} tracker
  */
 export function resolveSubjectValues(chat, tracker) {
+    return resolveSubjectValuesWith(chat, tracker, data => data[tracker.key]);
+}
+
+function resolveSubjectValuesWith(chat, tracker, readRaw) {
     const cfg = tracker?.subject ?? {};
     const bars = barKeysOf(tracker);
     const fixed = cfg.source === 'fixed' && Array.isArray(cfg.names) && cfg.names.length > 0;
@@ -157,7 +161,7 @@ export function resolveSubjectValues(chat, tracker) {
         const text = typeof message.mes === 'string' ? message.mes : '';
         const { status, data } = extractLastHudData(text);
         if (status !== 'ok') continue;
-        const raw = data[tracker.key];
+        const raw = readRaw(data);
         if (!isPlainObject(raw)) continue;
 
         for (const [rawName, rawEntry] of Object.entries(raw)) {
@@ -193,21 +197,12 @@ export function resolveSubjectValues(chat, tracker) {
 
 /* ---------- Warnings ---------- */
 
-function textIssue(parsed, tracker) {
-    if (parsed.status === 'invalid') return 'invalid';
-    if (parsed.status !== 'ok') return 'missing';
-    if (!Object.hasOwn(parsed.data, tracker.key)) return 'missing';
-    return coerceTrackerValue(tracker, parsed.data[tracker.key]).ok ? null : 'invalid';
+function textValueIssue(raw, tracker) {
+    return coerceTrackerValue(tracker, raw).ok ? null : 'invalid';
 }
 
-function textGroupIssue(parsed, tracker) {
-    if (parsed.status === 'invalid') return 'invalid';
-    if (parsed.status !== 'ok') return 'missing';
-    if (!Object.hasOwn(parsed.data, tracker.key)) return 'missing';
-
-    const raw = parsed.data[tracker.key];
+function textGroupValueIssue(raw, tracker) {
     if (!isPlainObject(raw)) return 'invalid';
-
     const fields = fieldsOf(tracker);
     let valid = 0;
     let invalid = 0;
@@ -226,12 +221,7 @@ function textGroupIssue(parsed, tracker) {
     return 'invalid';
 }
 
-function singleBarIssue(parsed, tracker) {
-    if (parsed.status === 'invalid') return 'invalid';
-    if (parsed.status !== 'ok') return 'missing';
-    if (!Object.hasOwn(parsed.data, tracker.key)) return 'missing';
-
-    const raw = parsed.data[tracker.key];
+function singleBarValueIssue(raw, tracker) {
     const bars = barsOf(tracker);
     if (bars.length === 0) return null;
     if (bars.length === 1) return toFiniteNumber(raw) === null ? 'invalid' : null;
@@ -246,11 +236,134 @@ function singleBarIssue(parsed, tracker) {
     return null;
 }
 
+function subjectBarValueIssue(raw) {
+    return isPlainObject(raw) ? null : 'invalid';
+}
+
+function textIssue(parsed, tracker) {
+    if (parsed.status === 'invalid') return 'invalid';
+    if (parsed.status !== 'ok') return 'missing';
+    if (!Object.hasOwn(parsed.data, tracker.key)) return 'missing';
+    return textValueIssue(parsed.data[tracker.key], tracker);
+}
+
+function textGroupIssue(parsed, tracker) {
+    if (parsed.status === 'invalid') return 'invalid';
+    if (parsed.status !== 'ok') return 'missing';
+    if (!Object.hasOwn(parsed.data, tracker.key)) return 'missing';
+    return textGroupValueIssue(parsed.data[tracker.key], tracker);
+}
+
+function singleBarIssue(parsed, tracker) {
+    if (parsed.status === 'invalid') return 'invalid';
+    if (parsed.status !== 'ok') return 'missing';
+    if (!Object.hasOwn(parsed.data, tracker.key)) return 'missing';
+    return singleBarValueIssue(parsed.data[tracker.key], tracker);
+}
+
 function subjectBarIssue(parsed, tracker) {
     if (parsed.status === 'invalid') return 'invalid';
     if (parsed.status !== 'ok') return 'missing';
     if (!Object.hasOwn(parsed.data, tracker.key)) return 'missing';
-    return isPlainObject(parsed.data[tracker.key]) ? null : 'invalid';
+    return subjectBarValueIssue(parsed.data[tracker.key]);
+}
+
+/* ---------- Group trackers ---------- */
+
+function childValueIssue(child, raw) {
+    if (child.type === 'bar') {
+        return (child.subject?.source ?? 'single') === 'single'
+            ? singleBarValueIssue(raw, child)
+            : subjectBarValueIssue(raw);
+    }
+    return isTextFieldGroup(child) ? textGroupValueIssue(raw, child) : textValueIssue(raw, child);
+}
+
+function groupIssue(parsed, tracker) {
+    if (parsed.status === 'invalid') return 'invalid';
+    if (parsed.status !== 'ok') return 'missing';
+    if (!Object.hasOwn(parsed.data, tracker.key)) return 'missing';
+    const rawGroup = parsed.data[tracker.key];
+    if (!isPlainObject(rawGroup)) return 'invalid';
+
+    const children = Array.isArray(tracker.children) ? tracker.children : [];
+    if (children.length === 0) return null;
+    let anyInvalid = false;
+    let anyMissing = false;
+    for (const child of children) {
+        if (!child || typeof child.key !== 'string') continue;
+        if (!Object.hasOwn(rawGroup, child.key)) {
+            anyMissing = true;
+            continue;
+        }
+        const issue = childValueIssue(child, rawGroup[child.key]);
+        if (issue === 'invalid') anyInvalid = true;
+        else if (issue === 'missing') anyMissing = true;
+    }
+    if (anyInvalid) return 'invalid';
+    if (anyMissing) return 'missing';
+    return null;
+}
+
+function emptyChildState(child) {
+    if (child.type === 'bar') {
+        const source = child.subject?.source ?? 'single';
+        return source === 'single' ? emptySingleBarState(child) : emptySubjectState(child);
+    }
+    if (isTextFieldGroup(child)) {
+        return { fields: emptyBarValues(fieldsOf(child).map(field => field.key)) };
+    }
+    return null;
+}
+
+function emptyGroupState(tracker) {
+    const children = {};
+    for (const child of Array.isArray(tracker?.children) ? tracker.children : []) {
+        if (!child || typeof child.key !== 'string') continue;
+        children[child.key] = emptyChildState(child);
+    }
+    return { children };
+}
+
+function resolveGroupSubjectValues(chat, tracker, child) {
+    return resolveSubjectValuesWith(chat, child, data => {
+        if (!isPlainObject(data)) return undefined;
+        const groupRaw = data[tracker.key];
+        if (!isPlainObject(groupRaw) || !Object.hasOwn(groupRaw, child.key)) return undefined;
+        return groupRaw[child.key];
+    });
+}
+
+function createGroupResolver(tracker, child) {
+    if (child.type === 'bar') {
+        const source = child.subject?.source ?? 'single';
+        if (source !== 'single') return null;
+        return {
+            tracker,
+            child,
+            childKey: child.key,
+            kind: 'bar',
+            bars: barsOf(child),
+            done: new Set(),
+        };
+    }
+    if (isTextFieldGroup(child)) {
+        return {
+            tracker,
+            child,
+            childKey: child.key,
+            kind: 'text-group',
+            fields: fieldsOf(child),
+            done: new Set(),
+        };
+    }
+    return {
+        tracker,
+        child,
+        childKey: child.key,
+        kind: 'text',
+        done: false,
+    };
 }
 
 /* ---------- Snapshot ---------- */
@@ -263,7 +376,9 @@ export function createEmptyState(trackers = []) {
     const values = {};
     for (const tracker of trackers) {
         if (!tracker || typeof tracker.key !== 'string') continue;
-        if (tracker.type === 'bar') {
+        if (tracker.type === 'group') {
+            values[tracker.key] = emptyGroupState(tracker);
+        } else if (tracker.type === 'bar') {
             const source = tracker.subject?.source ?? 'single';
             values[tracker.key] = source === 'single' ? emptySingleBarState(tracker) : emptySubjectState(tracker);
         } else if (isTextFieldGroup(tracker)) {
@@ -295,13 +410,18 @@ export function computeState(chat, trackers) {
     const textGroupTrackers = [];
     const singleBarTrackers = [];
     const subjectBarTrackers = [];
+    const groupTrackers = [];
+    const groupResolvers = [];
     const seen = new Set();
 
     for (const tracker of list) {
         if (!tracker || typeof tracker.key !== 'string' || seen.has(tracker.key)) continue;
         seen.add(tracker.key);
 
-        if (tracker.type === 'bar') {
+        if (tracker.type === 'group') {
+            groupTrackers.push(tracker);
+            state.values[tracker.key] = emptyGroupState(tracker);
+        } else if (tracker.type === 'bar') {
             const source = tracker.subject?.source ?? 'single';
             if (source === 'single') {
                 singleBarTrackers.push(tracker);
@@ -350,8 +470,21 @@ export function computeState(chat, trackers) {
         const issue = subjectBarIssue(newestParsed, tracker);
         if (issue) state.warnings[tracker.key] = issue;
     }
+    for (const tracker of groupTrackers) {
+        const issue = groupIssue(newestParsed, tracker);
+        if (issue) state.warnings[tracker.key] = issue;
+        for (const child of Array.isArray(tracker.children) ? tracker.children : []) {
+            if (!child || typeof child.key !== 'string' || !child.key) continue;
+            if (child.type === 'bar' && (child.subject?.source ?? 'single') !== 'single') {
+                state.values[tracker.key].children[child.key] = resolveGroupSubjectValues(chat, tracker, child);
+                continue;
+            }
+            const resolver = createGroupResolver(tracker, child);
+            if (resolver) groupResolvers.push(resolver);
+        }
+    }
 
-    if (textTrackers.length === 0 && textGroupTrackers.length === 0 && singleBarTrackers.length === 0) return state;
+    if (textTrackers.length === 0 && textGroupTrackers.length === 0 && singleBarTrackers.length === 0 && groupResolvers.length === 0) return state;
 
     const resolvedText = new Set();
     const resolvedFields = new Map(textGroupTrackers.map(tracker => [tracker.key, new Set()]));
@@ -419,6 +552,59 @@ export function computeState(chat, trackers) {
             }
         }
 
+        for (const resolver of groupResolvers) {
+            const { tracker, child, childKey, kind } = resolver;
+            if (!Object.hasOwn(data, tracker.key)) continue;
+            const groupRaw = data[tracker.key];
+            if (!isPlainObject(groupRaw) || !Object.hasOwn(groupRaw, childKey)) continue;
+            const raw = groupRaw[childKey];
+            const container = state.values[tracker.key]?.children;
+            if (!container) continue;
+
+            if (kind === 'text') {
+                if (resolver.done) continue;
+                const result = coerceTrackerValue(child, raw);
+                if (result.ok) {
+                    container[childKey] = result.value;
+                    resolver.done = true;
+                }
+            } else if (kind === 'text-group') {
+                if (!isPlainObject(raw)) continue;
+                const values = container[childKey]?.fields;
+                if (!values) continue;
+                for (const field of resolver.fields) {
+                    if (resolver.done.has(field.key)) continue;
+                    const result = coerceTrackerValue(child, raw[field.key]);
+                    if (result.ok) {
+                        values[field.key] = result.value;
+                        resolver.done.add(field.key);
+                    }
+                }
+            } else {
+                const values = container[childKey]?.bars;
+                if (!values) continue;
+                if (resolver.bars.length === 1) {
+                    const bar = resolver.bars[0];
+                    if (resolver.done.has(bar.key)) continue;
+                    const num = toFiniteNumber(raw);
+                    if (num !== null) {
+                        values[bar.key] = num;
+                        resolver.done.add(bar.key);
+                    }
+                    continue;
+                }
+                if (!isPlainObject(raw)) continue;
+                for (const bar of resolver.bars) {
+                    if (resolver.done.has(bar.key)) continue;
+                    const num = toFiniteNumber(raw[bar.key]);
+                    if (num !== null) {
+                        values[bar.key] = num;
+                        resolver.done.add(bar.key);
+                    }
+                }
+            }
+        }
+
         const allTextDone = textTrackers.every(tracker => resolvedText.has(tracker.key));
         const allFieldsDone = textGroupTrackers.every(tracker => {
             const done = resolvedFields.get(tracker.key);
@@ -428,7 +614,14 @@ export function computeState(chat, trackers) {
             const done = resolvedBars.get(tracker.key);
             return barsOf(tracker).every(bar => done?.has(bar.key));
         });
-        if (allTextDone && allFieldsDone && allBarsDone) break;
+        const allGroupsDone = groupResolvers.every(resolver => {
+            if (resolver.kind === 'text') return resolver.done;
+            if (resolver.kind === 'text-group') {
+                return resolver.fields.every(field => resolver.done.has(field.key));
+            }
+            return resolver.bars.every(bar => resolver.done.has(bar.key));
+        });
+        if (allTextDone && allFieldsDone && allBarsDone && allGroupsDone) break;
     }
 
     return state;

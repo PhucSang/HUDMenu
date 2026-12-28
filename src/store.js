@@ -14,6 +14,7 @@ import {
     MAX_BARS,
     MAX_EMOJI_LENGTH,
     MAX_FIELDS,
+    MAX_GROUP_ITEMS,
     MAX_KEY_LENGTH,
     MAX_KEEP_REPLIES,
     MAX_LABEL_LENGTH,
@@ -379,6 +380,40 @@ export function normalizeTextFields(raw) {
 }
 
 /**
+ * Normalizes the child items of a Group tracker. Every item is a Text or Progress bar
+ * tracker without its own prompt; its key is unique inside the group.
+ * @param {any} rawChildren
+ */
+export function normalizeGroupChildren(rawChildren) {
+    const children = [];
+    const usedKeys = new Set();
+
+    for (const rawChild of Array.isArray(rawChildren) ? rawChildren : []) {
+        if (!rawChild || typeof rawChild !== 'object' || Array.isArray(rawChild)) continue;
+        const type = rawChild.type === 'text' || rawChild.type === 'bar' ? rawChild.type : '';
+        if (!type) continue;
+
+        const rawLabel = typeof rawChild.label === 'string' ? rawChild.label.trim() : '';
+        const label = (rawLabel || (type === 'bar' ? 'Bar' : 'Text')).slice(0, MAX_LABEL_LENGTH);
+        let key = isValidKey(rawChild.key) ? rawChild.key : slugify(label);
+        key = makeUniqueKey(key, usedKeys);
+        usedKeys.add(key);
+
+        children.push({
+            key,
+            label,
+            type,
+            fields: type === 'text' ? normalizeTextFields(rawChild) : [],
+            bars: type === 'bar' ? normalizeBars(rawChild) : [],
+            subject: normalizeSubjectConfig(rawChild, type),
+        });
+        if (children.length >= MAX_GROUP_ITEMS) break;
+    }
+
+    return children;
+}
+
+/**
  * Normalizes one tracker object and returns the clean shape.
  * @param {object} raw
  * @param {Set<string>} usedIds
@@ -393,9 +428,10 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
         ? raw.label.trim().slice(0, MAX_LABEL_LENGTH)
         : 'Tracker';
 
-    /** @type {'text' | 'bar'} */
+    /** @type {'text' | 'bar' | 'group'} */
     let type;
-    if (raw.type === 'bar' || raw.type === 'subject') type = 'bar';
+    if (raw.type === 'group') type = 'group';
+    else if (raw.type === 'bar' || raw.type === 'subject') type = 'bar';
     else if (raw.type === 'number') type = raw.display === 'bar' ? 'bar' : 'text';
     else type = 'text';
     if (!TRACKER_TYPES.includes(type)) type = 'text';
@@ -413,6 +449,7 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
         fields: type === 'text' ? normalizeTextFields(raw) : [],
         bars: type === 'bar' ? normalizeBars(raw) : [],
         subject: normalizeSubjectConfig(raw, type),
+        children: type === 'group' ? normalizeGroupChildren(raw.children) : [],
         emoji: typeof raw.emoji === 'string' ? raw.emoji.slice(0, MAX_EMOJI_LENGTH) : '',
         iconPath: typeof raw.iconPath === 'string' ? raw.iconPath : '',
         enabled: raw.enabled !== false,
@@ -716,6 +753,11 @@ export function allIconPaths(settings) {
                 if (typeof item?.iconPath === 'string' && item.iconPath) paths.add(item.iconPath);
                 for (const field of Array.isArray(item?.fields) ? item.fields : []) {
                     if (typeof field?.iconPath === 'string' && field.iconPath) paths.add(field.iconPath);
+                }
+                for (const child of Array.isArray(item?.children) ? item.children : []) {
+                    for (const field of Array.isArray(child?.fields) ? child.fields : []) {
+                        if (typeof field?.iconPath === 'string' && field.iconPath) paths.add(field.iconPath);
+                    }
                 }
             }
         }
