@@ -75,6 +75,12 @@ function barSkeleton(tracker) {
 
 function childSkeleton(child) {
     if (child.type === 'bar') return barSkeleton(child);
+    if (child.type === 'value') return 0;
+    if (child.type === 'list') {
+        const sample = {};
+        for (const field of listFieldsOf(child)) sample[field.key] = '';
+        return [sample];
+    }
     const fields = fieldsOf(child);
     if (fields.length <= 1) return '';
     const sample = {};
@@ -189,6 +195,14 @@ function describeGroup(tracker) {
             }
             lines.push(`    - "${child.key}" (${label}, progress bar with subjects):`);
             lines.push(...describeBars(child).map(line => `    ${line}`));
+        } else if (child.type === 'value') {
+            lines.push(`    - "${child.key}" (${label}, value): output only a plain JSON number (integer or decimal, e.g. 12 or 12.5). Do not include a unit, currency symbol, commas, quotes or any text; the HUD adds any display unit itself.`);
+        } else if (child.type === 'list') {
+            const fields = listFieldsOf(child);
+            const list = fields
+                .map((field, index) => `"${field.key}" (${oneLine(field.label) || field.key}${index === 0 ? ', shown as the entry title' : ''})`)
+                .join(', ');
+            lines.push(`    - "${child.key}" (${label}, list): a JSON array with one object per entry, using these field keys: ${list}. Each field is a string of any length (use \\n for line breaks). Output [] when there are no entries. Repeat every entry that is still relevant, update the entries that changed, add new ones and remove finished ones.`);
         } else {
             const fields = fieldsOf(child);
             if (fields.length <= 1) {
@@ -242,6 +256,8 @@ function currentBarValue(tracker, value) {
 
 function currentChildValue(child, value) {
     if (child.type === 'bar') return currentBarValue(child, value);
+    if (child.type === 'value') return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+    if (child.type === 'list') return currentListValue(child, value);
     const fields = fieldsOf(child);
     if (fields.length > 1) {
         const fieldValues = value?.fields && typeof value.fields === 'object' ? value.fields : {};
@@ -351,7 +367,7 @@ export function buildHudPrompt(trackers, values) {
     lines.push('- "text" keys with several fields: an object whose keys are the field keys listed below; each value is a string of any length.');
     lines.push('- Progress-bar keys with no subjects: a plain JSON number for a one-bar tracker, or an object of plain JSON numbers keyed by the bar keys listed below for a multi-bar tracker.');
     lines.push('- Progress-bar keys with subjects: an object whose keys are subject names; each subject value is an object of plain JSON numbers using the bar keys listed for that tracker.');
-    lines.push('- Group keys: an object using the item keys listed for that group; each item value is a string, number or object as described for that item.');
+    lines.push('- Group keys: an object using the item keys listed for that group; each item value follows the rule of its own type (string, number, array or object) as described for that item.');
     lines.push('- List keys: a JSON array of objects using the field keys listed below; the first field is the entry title and the rest are details. Output [] when there are no entries.');
     lines.push('- Value keys: a plain JSON number only (integer or decimal, e.g. 12 or 12.5). Do not include units, currency symbols, commas, quotes or any text.');
     lines.push('- Keep the JSON valid: double quotes, no comments, no trailing commas.');

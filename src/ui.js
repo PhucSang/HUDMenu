@@ -38,6 +38,7 @@ import {
     isValidKey,
     normalizeCharacterLinks,
     normalizeGroupChildren,
+    normalizeGroupLayout,
     profileNameExists,
     renameProfile,
     saveSettings,
@@ -56,6 +57,7 @@ import {
     uploadIconFile,
 } from './icons.js';
 import {
+    CARD_GAP,
     MAX_CARD_HEIGHT,
     MIN_CARD_HEIGHT,
     MIN_CARD_WIDTH,
@@ -170,11 +172,18 @@ function subjectSourceOf(tracker) {
 function trackerSummary(tracker) {
     if (tracker.type === 'group') {
         const children = groupChildrenOf(tracker);
-        const textCount = children.filter(child => child.type !== 'bar').length;
-        const barCount = children.filter(child => child.type === 'bar').length;
+        const counts = { text: 0, value: 0, list: 0, bar: 0 };
+        for (const child of children) {
+            if (child.type === 'bar') counts.bar++;
+            else if (child.type === 'value') counts.value++;
+            else if (child.type === 'list') counts.list++;
+            else counts.text++;
+        }
         const parts = [];
-        if (textCount > 0) parts.push(`${textCount} text`);
-        if (barCount > 0) parts.push(`${barCount} bar${barCount === 1 ? '' : 's'}`);
+        if (counts.text > 0) parts.push(`${counts.text} text`);
+        if (counts.value > 0) parts.push(`${counts.value} value${counts.value === 1 ? '' : 's'}`);
+        if (counts.list > 0) parts.push(`${counts.list} list${counts.list === 1 ? '' : 's'}`);
+        if (counts.bar > 0) parts.push(`${counts.bar} bar${counts.bar === 1 ? '' : 's'}`);
         const suffix = parts.length > 0 ? ` (${parts.join(', ')})` : '';
         return `Group · ${tracker.key} · ${children.length} item${children.length === 1 ? '' : 's'}${suffix}`;
     }
@@ -342,6 +351,24 @@ export function createHudUI(root, options = {}) {
 
     function trackerDeltaOf(tracker) {
         return snapshot.deltas?.[tracker.key] ?? null;
+    }
+
+    /**
+     * Builds the big number row of a Value tracker or Value group item:
+     * number (or placeholder), optional display unit and optional change badge.
+     */
+    function buildValueRow(value, unit, delta = null) {
+        const hasValue = typeof value === 'number' && Number.isFinite(value);
+        const row = make('div', 'hud-menu-value-row');
+        row.append(make(
+            'div',
+            `hud-menu-value-number${hasValue ? '' : ' hud-menu-placeholder'}`,
+            hasValue ? formatValueNumber(value) : '—',
+        ));
+        if (hasValue && unit) row.append(make('div', 'hud-menu-value-unit', unit));
+        const badge = makeDeltaBadge(delta);
+        if (badge) row.append(badge);
+        return { row, hasValue };
     }
 
     function buildTextFieldRows(fields, fieldValues, deltaState = null) {
@@ -518,6 +545,19 @@ export function createHudUI(root, options = {}) {
         return item;
     }
 
+    function buildGroupValueItem(child, value, deltaState = null) {
+        const item = make('div', 'hud-menu-group-item');
+        item.append(make('div', 'hud-menu-group-item-title', child.label));
+        const unit = typeof child.unit === 'string' ? child.unit : '';
+        const { row } = buildValueRow(
+            value,
+            unit,
+            child.showDelta === true ? deltaState?.value : null,
+        );
+        item.append(row);
+        return item;
+    }
+
     function buildGroupBarItem(child, value, deltaState = null) {
         const item = make('div', 'hud-menu-group-item');
         const bars = barsOf(child);
@@ -592,6 +632,19 @@ export function createHudUI(root, options = {}) {
                 }
                 continue;
             }
+            if (child.type === 'value') {
+                if (typeof value === 'number' && Number.isFinite(value)) return true;
+                continue;
+            }
+            if (child.type === 'list') {
+                const entries = Array.isArray(value?.entries) ? value.entries : [];
+                const listFields = listFieldsOf(child);
+                if (entries.some(entry => listFields.some(field =>
+                    typeof entry?.[field.key] === 'string' && entry[field.key].trim() !== ''))) {
+                    return true;
+                }
+                continue;
+            }
             const fields = fieldsOf(child);
             if (fields.length > 1) {
                 const fieldValues = value?.fields && typeof value.fields === 'object' ? value.fields : {};
@@ -625,8 +678,14 @@ export function createHudUI(root, options = {}) {
         } else {
             for (const child of children) {
                 const childValue = childValues[child.key];
-                if (child.type === 'bar') list.append(buildGroupBarItem(child, childValue, childDeltas[child.key] ?? null));
-                else list.append(buildGroupTextItem(child, childValue, childDeltas[child.key] ?? null));
+                let item;
+                if (child.type === 'bar') item = buildGroupBarItem(child, childValue, childDeltas[child.key] ?? null);
+                else if (child.type === 'value') item = buildGroupValueItem(child, childValue, childDeltas[child.key] ?? null);
+                else if (child.type === 'list') item = buildGroupListItem(tracker, child, childValue);
+                else item = buildGroupTextItem(child, childValue, childDeltas[child.key] ?? null);
+                item.dataset.childKey = child.key;
+                if (layoutEditing) item.append(make('div', 'hud-menu-group-resize'));
+                list.append(item);
             }
         }
         scrollEl.append(list);
@@ -640,12 +699,87 @@ export function createHudUI(root, options = {}) {
         return card;
     }
 
-    function listEntryIdentity(trackerKey, titleKey, entry, counts) {
+    function listEntryIdentity(scopeKey, titleKey, entry, counts) {
         const title = String(entry?.[titleKey] ?? '').trim().toLowerCase();
-        const base = `${trackerKey}::${title}`;
+        const base = `${scopeKey}::${title}`;
         const seen = counts.get(base) ?? 0;
         counts.set(base, seen + 1);
         return `${base}::${seen}`;
+    }
+
+    /**
+     * Renders the collapsible summary entries shared by List trackers and List items
+     * inside a Group. `scopeKey` keeps expanded state separate per tracker / group item.
+     */
+    function buildListEntries(scopeKey, fields, entries) {
+        const titleField = fields[0];
+        const detailFields = fields.slice(1);
+        const listEl = make('div', 'hud-menu-list-entries');
+
+        if (entries.length === 0) {
+            listEl.append(make('div', 'hud-menu-subject-empty-text', 'No entries yet.'));
+            return listEl;
+        }
+
+        const identityCounts = new Map();
+        for (const rawEntry of entries) {
+            const entry = rawEntry && typeof rawEntry === 'object' && !Array.isArray(rawEntry) ? rawEntry : {};
+            const key = listEntryIdentity(scopeKey, titleField.key, entry, identityCounts);
+            const expanded = expandedListEntries.has(key);
+            const entryEl = make('div', `hud-menu-list-entry${expanded ? ' is-expanded' : ''}`);
+            const titleText = typeof entry[titleField.key] === 'string' ? entry[titleField.key].trim() : '';
+            const hasTitle = titleText.length > 0;
+
+            const titleWrap = make('span', 'hud-menu-list-title-wrap');
+            if (titleField.iconPath) {
+                const img = document.createElement('img');
+                img.src = titleField.iconPath;
+                img.alt = '';
+                img.loading = 'lazy';
+                img.className = 'hud-menu-list-title-icon hud-menu-icon-img';
+                titleWrap.append(img);
+            } else if (titleField.emoji) {
+                titleWrap.append(make('span', 'hud-menu-list-title-icon', titleField.emoji));
+            }
+            titleWrap.append(make(
+                'span',
+                `hud-menu-list-title${hasTitle ? '' : ' hud-menu-placeholder'}`,
+                hasTitle ? titleText : 'Untitled',
+            ));
+
+            if (detailFields.length === 0) {
+                const summary = make('div', 'hud-menu-list-summary is-static');
+                summary.append(titleWrap);
+                entryEl.append(summary);
+            } else {
+                const button = make('button', 'hud-menu-list-summary interactable');
+                button.type = 'button';
+                button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+                button.append(titleWrap, makeIcon('fa-solid fa-chevron-down hud-menu-list-chevron'));
+                const detail = make('div', 'hud-menu-list-detail');
+                detail.append(buildTextFieldRows(detailFields, entry, null));
+                button.addEventListener('click', () => {
+                    if (layoutEditing) return;
+                    const next = !entryEl.classList.contains('is-expanded');
+                    entryEl.classList.toggle('is-expanded', next);
+                    button.setAttribute('aria-expanded', next ? 'true' : 'false');
+                    if (next) expandedListEntries.add(key);
+                    else expandedListEntries.delete(key);
+                });
+                entryEl.append(button, detail);
+            }
+            listEl.append(entryEl);
+        }
+        return listEl;
+    }
+
+    function buildGroupListItem(tracker, child, value) {
+        const item = make('div', 'hud-menu-group-item');
+        item.append(make('div', 'hud-menu-group-item-title', child.label));
+        const fields = listFieldsOf(child);
+        const entries = Array.isArray(value?.entries) ? value.entries : [];
+        item.append(buildListEntries(`${tracker.key}::${child.key}`, fields, entries));
+        return item;
     }
 
     function buildListCard(tracker) {
@@ -659,68 +793,11 @@ export function createHudUI(root, options = {}) {
         card.append(head);
 
         const fields = listFieldsOf(tracker);
-        const titleField = fields[0];
-        const detailFields = fields.slice(1);
         const rawState = snapshot.values?.[tracker.key];
         const entries = Array.isArray(rawState?.entries) ? rawState.entries : [];
         const warning = snapshot.warnings?.[tracker.key];
         const { valueEl, scrollEl } = createCardValue();
-        const listEl = make('div', 'hud-menu-list-entries');
-
-        if (entries.length === 0) {
-            listEl.append(make('div', 'hud-menu-subject-empty-text', 'No entries yet.'));
-        } else {
-            const identityCounts = new Map();
-            for (const rawEntry of entries) {
-                const entry = rawEntry && typeof rawEntry === 'object' && !Array.isArray(rawEntry) ? rawEntry : {};
-                const key = listEntryIdentity(tracker.key, titleField.key, entry, identityCounts);
-                const expanded = expandedListEntries.has(key);
-                const entryEl = make('div', `hud-menu-list-entry${expanded ? ' is-expanded' : ''}`);
-                const titleText = typeof entry[titleField.key] === 'string' ? entry[titleField.key].trim() : '';
-                const hasTitle = titleText.length > 0;
-
-                const titleWrap = make('span', 'hud-menu-list-title-wrap');
-                if (titleField.iconPath) {
-                    const img = document.createElement('img');
-                    img.src = titleField.iconPath;
-                    img.alt = '';
-                    img.loading = 'lazy';
-                    img.className = 'hud-menu-list-title-icon hud-menu-icon-img';
-                    titleWrap.append(img);
-                } else if (titleField.emoji) {
-                    titleWrap.append(make('span', 'hud-menu-list-title-icon', titleField.emoji));
-                }
-                titleWrap.append(make(
-                    'span',
-                    `hud-menu-list-title${hasTitle ? '' : ' hud-menu-placeholder'}`,
-                    hasTitle ? titleText : 'Untitled',
-                ));
-
-                if (detailFields.length === 0) {
-                    const summary = make('div', 'hud-menu-list-summary is-static');
-                    summary.append(titleWrap);
-                    entryEl.append(summary);
-                } else {
-                    const button = make('button', 'hud-menu-list-summary interactable');
-                    button.type = 'button';
-                    button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-                    button.append(titleWrap, makeIcon('fa-solid fa-chevron-down hud-menu-list-chevron'));
-                    const detail = make('div', 'hud-menu-list-detail');
-                    detail.append(buildTextFieldRows(detailFields, entry, null));
-                    button.addEventListener('click', () => {
-                        if (layoutEditing) return;
-                        const next = !entryEl.classList.contains('is-expanded');
-                        entryEl.classList.toggle('is-expanded', next);
-                        button.setAttribute('aria-expanded', next ? 'true' : 'false');
-                        if (next) expandedListEntries.add(key);
-                        else expandedListEntries.delete(key);
-                    });
-                    entryEl.append(button, detail);
-                }
-                listEl.append(entryEl);
-            }
-        }
-        scrollEl.append(listEl);
+        scrollEl.append(buildListEntries(tracker.key, fields, entries));
         card.append(valueEl);
 
         if (warning && snapshot.lastReplyStatus !== 'no_reply') {
@@ -745,17 +822,11 @@ export function createHudUI(root, options = {}) {
         const unit = typeof tracker.unit === 'string' ? tracker.unit : '';
         const warning = snapshot.warnings?.[tracker.key];
         const { valueEl, scrollEl } = createCardValue();
-        const row = make('div', 'hud-menu-value-row');
-        row.append(make(
-            'div',
-            `hud-menu-value-number${hasValue ? '' : ' hud-menu-placeholder'}`,
-            hasValue ? formatValueNumber(rawValue) : '—',
-        ));
-        if (hasValue && unit) row.append(make('div', 'hud-menu-value-unit', unit));
-        if (tracker.showDelta === true) {
-            const badge = makeDeltaBadge(trackerDeltaOf(tracker)?.value);
-            if (badge) row.append(badge);
-        }
+        const { row } = buildValueRow(
+            rawValue,
+            unit,
+            tracker.showDelta === true ? trackerDeltaOf(tracker)?.value : null,
+        );
         scrollEl.append(row);
         card.append(valueEl);
 
@@ -1149,6 +1220,11 @@ export function createHudUI(root, options = {}) {
         }
         canvas.style.height = `${bottom}px`;
         container.append(canvas);
+        for (const card of canvas.querySelectorAll('.hud-menu-card')) {
+            if (!card.dataset.trackerId) continue;
+            const tracker = tab.items.find(item => item.id === card.dataset.trackerId);
+            if (tracker?.type === 'group') applyGroupLayout(card, tracker);
+        }
         cacheCardBoxes(tab, canvas);
         container.scrollTop = scrollTop;
     }
@@ -1202,10 +1278,183 @@ export function createHudUI(root, options = {}) {
 
     /* ---------- Layout editing ---------- */
 
+    function setGroupListHeight(groupList, rects) {
+        if (!groupList) return;
+        let bottom = 0;
+        for (const rect of rects) {
+            if (!rect) continue;
+            bottom = Math.max(bottom, rect.y + rect.h);
+        }
+        groupList.style.height = `${Math.round(bottom)}px`;
+    }
+
+    /**
+     * Applies a saved Group item layout (tracker.groupLayout) inside the Group card.
+     * Rectangles are stored relative to the group list width and scale horizontally with it.
+     * Children without a saved rectangle are placed below the others.
+     */
+    function applyGroupLayout(card, tracker) {
+        const stored = tracker?.groupLayout;
+        if (!stored || !stored.items) return;
+        if (Object.keys(stored.items).length === 0) return;
+        const list = card.querySelector('.hud-menu-group-list');
+        if (!list) return;
+        const width = Math.round(list.clientWidth);
+        if (!(width > 0)) return;
+        const storedWidth = Math.max(MIN_CARD_WIDTH, Math.round(Number(stored.width) || width));
+        const scaleX = width / storedWidth;
+        const items = [...list.querySelectorAll('.hud-menu-group-item')];
+
+        // Measure natural heights of new children before absolute positioning takes over.
+        const naturalHeights = new Map();
+        for (const item of items) {
+            if (!sanitizeRect(stored.items[item.dataset.childKey || ''])) {
+                naturalHeights.set(item, Math.max(MIN_CARD_HEIGHT, Math.round(item.getBoundingClientRect().height) || 64));
+            }
+        }
+
+        list.classList.add('is-freeform');
+        let bottom = 0;
+        const missing = [];
+        for (const item of items) {
+            const rect = sanitizeRect(stored.items[item.dataset.childKey || '']);
+            if (!rect) {
+                missing.push(item);
+                continue;
+            }
+            const w = clamp(Math.round(rect.w * scaleX), MIN_CARD_WIDTH, width);
+            const next = {
+                x: clamp(Math.round(rect.x * scaleX), 0, Math.max(0, width - w)),
+                y: rect.y,
+                w,
+                h: rect.h,
+            };
+            applyCardRect(item, next);
+            bottom = Math.max(bottom, next.y + next.h);
+        }
+        for (const item of missing) {
+            const h = naturalHeights.get(item) || 64;
+            const next = { x: 0, y: bottom + CARD_GAP, w: width, h };
+            applyCardRect(item, next);
+            bottom = next.y + next.h;
+        }
+        list.style.height = `${bottom}px`;
+    }
+
+    /**
+     * Converts a Group's flow layout into absolute rectangles so items can be moved and
+     * resized independently. Returns the measured entries.
+     */
+    function materializeGroupFreeform(groupList) {
+        const base = groupList.getBoundingClientRect();
+        const entries = [];
+        for (const el of groupList.querySelectorAll('.hud-menu-group-item')) {
+            const rect = el.getBoundingClientRect();
+            entries.push({
+                el,
+                key: el.dataset.childKey || '',
+                startRect: sanitizeRect({
+                    x: Math.max(0, Math.round(rect.left - base.left)),
+                    y: Math.max(0, Math.round(rect.top - base.top)),
+                    w: Math.max(MIN_CARD_WIDTH, Math.round(rect.width)),
+                    h: Math.max(MIN_CARD_HEIGHT, Math.round(rect.height)),
+                }),
+            });
+        }
+        groupList.classList.add('is-freeform');
+        const rects = [];
+        for (const entry of entries) {
+            applyCardRect(entry.el, entry.startRect);
+            rects.push(entry.startRect);
+        }
+        setGroupListHeight(groupList, rects);
+        return entries;
+    }
+
+    function readGroupItemEntries(groupList) {
+        const entries = [];
+        for (const el of groupList.querySelectorAll('.hud-menu-group-item')) {
+            const startRect = readCardRect(el);
+            if (!startRect) continue;
+            entries.push({ el, key: el.dataset.childKey || '', startRect });
+        }
+        return entries;
+    }
+
+    function revertGroupFreeform(groupList, entries) {
+        if (!groupList) return;
+        groupList.classList.remove('is-freeform');
+        groupList.style.removeProperty('height');
+        for (const entry of entries ?? []) {
+            const el = entry.el;
+            if (!el) continue;
+            el.classList.remove('is-dragging', 'is-resizing', 'is-invalid');
+            for (const prop of ['left', 'top', 'width', 'height']) el.style.removeProperty(prop);
+            delete el.dataset.x;
+            delete el.dataset.y;
+            delete el.dataset.w;
+            delete el.dataset.h;
+        }
+    }
+
+    function restoreGroupEntries(groupList, entries) {
+        for (const entry of entries ?? []) {
+            entry.el.classList.remove('is-dragging', 'is-resizing', 'is-invalid');
+            applyCardRect(entry.el, entry.startRect);
+        }
+        setGroupListHeight(groupList, (entries ?? []).map(entry => entry.startRect));
+    }
+
+    function onGroupItemPointerDown(event, tab, trackerId, groupItem, groupList) {
+        const tracker = tab.items.find(item => item.id === trackerId);
+        if (!tracker || tracker.type !== 'group' || !groupItem.dataset.childKey) return;
+        const width = Math.round(groupList.clientWidth);
+        if (!(width > 0)) return;
+
+        const materialized = !groupList.classList.contains('is-freeform');
+        const entries = materialized ? materializeGroupFreeform(groupList) : readGroupItemEntries(groupList);
+        const target = entries.find(entry => entry.el === groupItem);
+        if (!target) {
+            if (materialized) revertGroupFreeform(groupList, entries);
+            return;
+        }
+        const others = entries.filter(entry => entry !== target).map(entry => entry.startRect);
+
+        layoutDrag = {
+            scope: 'group',
+            tracker,
+            tabId: tab.id,
+            groupList,
+            childKey: target.key,
+            itemEl: groupItem,
+            materialized,
+            items: entries,
+            others,
+            width,
+            startRect: target.startRect,
+            rect: target.startRect,
+            valid: true,
+            moved: false,
+            pointerId: event.pointerId,
+            resizing: Boolean(event.target.closest?.('.hud-menu-group-resize')),
+            startX: event.clientX,
+            startY: event.clientY,
+        };
+        groupItem.classList.add('is-dragging');
+        if (layoutDrag.resizing) groupItem.classList.add('is-resizing');
+        event.preventDefault();
+    }
+
     function cancelLayoutDrag() {
         if (!layoutDrag) return;
-        const { card, startRect, others } = layoutDrag;
+        const drag = layoutDrag;
         layoutDrag = null;
+        if (drag.scope === 'group') {
+            if (drag.materialized) revertGroupFreeform(drag.groupList, drag.items);
+            else restoreGroupEntries(drag.groupList, drag.items);
+            return;
+        }
+        const { card, startRect, others } = drag;
         card.classList.remove('is-dragging', 'is-resizing', 'is-invalid');
         if (startRect) {
             applyCardRect(card, startRect);
@@ -1237,6 +1486,9 @@ export function createHudUI(root, options = {}) {
         cancelLayoutDrag();
         tab.layout = {};
         tab.layoutWidth = getCardsWidth();
+        for (const tracker of tab.items) {
+            if (tracker?.type === 'group') delete tracker.groupLayout;
+        }
         saveSettings();
         renderCards();
         notify('success', 'Layout reset');
@@ -1250,8 +1502,18 @@ export function createHudUI(root, options = {}) {
         if (!card || !container.contains(card)) return;
         const tab = getActiveTab();
         const trackerId = card.dataset.trackerId;
+        if (!tab || !trackerId) return;
+
+        // Items inside a Group card can be moved and resized on their own.
+        const groupItem = event.target.closest?.('.hud-menu-group-item');
+        const groupList = groupItem?.closest?.('.hud-menu-group-list');
+        if (groupItem && groupList && card.contains(groupList)) {
+            onGroupItemPointerDown(event, tab, trackerId, groupItem, groupList);
+            return;
+        }
+
         const startRect = readCardRect(card);
-        if (!tab || !trackerId || !startRect) return;
+        if (!startRect) return;
 
         const width = getCardsWidth(container);
         const placements = resolveLayout(buildRenderItems(tab), tab.layout, { width, storedWidth: tab.layoutWidth });
@@ -1312,10 +1574,16 @@ export function createHudUI(root, options = {}) {
 
         drag.rect = next;
         drag.valid = canPlace(drag.others, next, drag.width);
-        applyCardRect(drag.card, next);
-        drag.card.classList.toggle('is-invalid', !drag.valid);
-        const bottom = Math.max(next.y + next.h, ...drag.others.map(rect => rect.y + rect.h));
-        updateCanvasHeight(container, bottom);
+        if (drag.scope === 'group') {
+            applyCardRect(drag.itemEl, next);
+            drag.itemEl.classList.toggle('is-invalid', !drag.valid);
+            setGroupListHeight(drag.groupList, [...drag.others, next]);
+        } else {
+            applyCardRect(drag.card, next);
+            drag.card.classList.toggle('is-invalid', !drag.valid);
+            const bottom = Math.max(next.y + next.h, ...drag.others.map(rect => rect.y + rect.h));
+            updateCanvasHeight(container, bottom);
+        }
         event.preventDefault();
     }
 
@@ -1323,9 +1591,34 @@ export function createHudUI(root, options = {}) {
         if (!layoutDrag || event.pointerId !== layoutDrag.pointerId) return;
         const drag = layoutDrag;
         layoutDrag = null;
-        drag.card.classList.remove('is-dragging', 'is-resizing', 'is-invalid');
-
         const tab = getActiveTab();
+
+        if (drag.scope === 'group') {
+            if (!drag.moved || !drag.valid || !tab || tab.id !== drag.tabId) {
+                if (drag.materialized) revertGroupFreeform(drag.groupList, drag.items);
+                else restoreGroupEntries(drag.groupList, drag.items);
+                return;
+            }
+            const tracker = tab.items.find(item => item.id === drag.tracker.id);
+            if (!tracker) {
+                if (drag.materialized) revertGroupFreeform(drag.groupList, drag.items);
+                else restoreGroupEntries(drag.groupList, drag.items);
+                return;
+            }
+            const items = {};
+            for (const entry of drag.items) {
+                items[entry.key] = entry.el === drag.itemEl ? drag.rect : entry.startRect;
+            }
+            tracker.groupLayout = {
+                width: Math.max(MIN_CARD_WIDTH, Math.round(drag.width)),
+                items,
+            };
+            saveSettings();
+            renderCards();
+            return;
+        }
+
+        drag.card.classList.remove('is-dragging', 'is-resizing', 'is-invalid');
         if (!drag.moved || !drag.valid || !tab || tab.id !== drag.tab.id) {
             applyCardRect(drag.card, drag.startRect);
             const container = byId('hud_menu_cards');
@@ -2003,7 +2296,7 @@ export function createHudUI(root, options = {}) {
             value: 'A single number (integer or decimal) that is safe to calculate with. The AI returns only the number; an optional unit is appended on the HUD.',
             list: 'A list of entries such as quests, inventory notes or log lines. Each entry has a title; tap the title on the HUD to expand its details.',
             bar: 'One or more progress bars, for a single thing or one card per subject.',
-            group: 'Related trackers of different types in one group card. Add items below and choose a data type for each.',
+            group: 'Related trackers of different types (Text, Value, List or Progress bar) in one group card. Add items below and choose a data type for each.',
         };
         byId('hud_menu_tr_type_hint').textContent = hints[type] ?? '';
 
@@ -2032,6 +2325,68 @@ export function createHudUI(root, options = {}) {
         return label;
     }
 
+    function makeMoveButtons() {
+        const up = make('button', 'hud-menu-move-btn hud-menu-move-up interactable');
+        up.type = 'button';
+        up.title = 'Move up';
+        up.setAttribute('aria-label', 'Move up');
+        up.append(makeIcon('fa-solid fa-arrow-up'));
+        const down = make('button', 'hud-menu-move-btn hud-menu-move-down interactable');
+        down.type = 'button';
+        down.title = 'Move down';
+        down.setAttribute('aria-label', 'Move down');
+        down.append(makeIcon('fa-solid fa-arrow-down'));
+        return { up, down };
+    }
+
+    function updateMoveButtons(list, rowSelector) {
+        if (!list) return;
+        const rows = [...list.children].filter(el => el.matches?.(rowSelector));
+        const single = rows.length <= 1;
+        rows.forEach((row, index) => {
+            const head = row.querySelector(':scope > .hud-menu-meter-edit-head, :scope > .hud-menu-group-item-head');
+            if (!head) return;
+            const up = head.querySelector('.hud-menu-move-up');
+            const down = head.querySelector('.hud-menu-move-down');
+            if (up) {
+                up.classList.toggle('hud-menu-hidden', single);
+                up.disabled = index === 0;
+            }
+            if (down) {
+                down.classList.toggle('hud-menu-hidden', single);
+                down.disabled = index === rows.length - 1;
+            }
+        });
+    }
+
+    function refreshRowPlaceholders(list, rowSelector) {
+        if (!list) return;
+        const isBarList = list.id === 'hud_menu_tr_bars' || list.classList.contains('hud-menu-group-bars');
+        const rows = [...list.children].filter(el => el.matches?.(rowSelector));
+        rows.forEach((row, index) => {
+            const input = row.querySelector(':scope > .hud-menu-meter-edit-head .hud-menu-meter-label-input');
+            if (!input) return;
+            input.placeholder = isBarList
+                ? (index === 0 ? 'Main bar name, e.g. Value' : 'Bar name, e.g. Spark')
+                : (index === 0 ? 'Field name, e.g. Time' : 'Field name, e.g. Location');
+        });
+    }
+
+    function moveRow(button) {
+        const row = button.closest('.hud-menu-meter-edit, .hud-menu-group-item');
+        const list = row?.parentElement;
+        if (!row || !list) return;
+        const movingUp = button.classList.contains('hud-menu-move-up');
+        const sibling = movingUp ? row.previousElementSibling : row.nextElementSibling;
+        if (!sibling) return;
+        if (movingUp) list.insertBefore(row, sibling);
+        else list.insertBefore(sibling, row);
+        if (row.classList.contains('hud-menu-group-item')) updateGroupRemoveButtons();
+        else if (list.id === 'hud_menu_tr_bars' || list.classList.contains('hud-menu-group-bars')) updateBarRemoveButtons(list);
+        else updateFieldRemoveButtons(list);
+        setSheetError('');
+    }
+
     function createBarRow(bar = {}, index = 0) {
         const row = make('div', 'hud-menu-meter-edit');
         if (bar.key) row.dataset.key = bar.key;
@@ -2051,7 +2406,8 @@ export function createHudUI(root, options = {}) {
         removeBtn.title = 'Remove bar';
         removeBtn.setAttribute('aria-label', 'Remove bar');
         removeBtn.append(makeIcon('fa-solid fa-trash'));
-        head.append(labelInput, removeBtn);
+        const move = makeMoveButtons();
+        head.append(labelInput, move.up, move.down, removeBtn);
 
         const grid = make('div', 'hud-menu-meter-edit-grid');
         const minInput = makeMeterNumberInput('hud-menu-meter-min', bar.min ?? 0, 'Min');
@@ -2083,6 +2439,8 @@ export function createHudUI(root, options = {}) {
         for (const button of list.querySelectorAll('.hud-menu-meter-remove')) {
             button.classList.toggle('hud-menu-hidden', rows.length <= 1);
         }
+        updateMoveButtons(list, '.hud-menu-meter-edit');
+        refreshRowPlaceholders(list, '.hud-menu-meter-edit');
     }
 
     function renderBarRows(bars, list = byId('hud_menu_tr_bars')) {
@@ -2166,7 +2524,8 @@ export function createHudUI(root, options = {}) {
         removeBtn.title = 'Remove field';
         removeBtn.setAttribute('aria-label', 'Remove field');
         removeBtn.append(makeIcon('fa-solid fa-trash'));
-        head.append(labelInput, removeBtn);
+        const move = makeMoveButtons();
+        head.append(labelInput, move.up, move.down, removeBtn);
 
         const iconRow = make('div', 'hud-menu-field-icon-row');
         const preview = make('span', 'hud-menu-field-icon-preview');
@@ -2213,6 +2572,8 @@ export function createHudUI(root, options = {}) {
         for (const iconRow of list.querySelectorAll('.hud-menu-field-icon-row')) {
             iconRow.classList.toggle('hud-menu-hidden', rows.length <= 1);
         }
+        updateMoveButtons(list, '.hud-menu-meter-edit');
+        refreshRowPlaceholders(list, '.hud-menu-meter-edit');
     }
 
     function renderFieldRows(fields, list = byId('hud_menu_tr_fields'), options = {}) {
@@ -2787,6 +3148,7 @@ export function createHudUI(root, options = {}) {
         for (const button of list.querySelectorAll('.hud-menu-group-remove')) {
             button.classList.toggle('hud-menu-hidden', rows.length <= 1);
         }
+        updateMoveButtons(list, '.hud-menu-group-item');
     }
 
     function groupSubjectSourceOf(row) {
@@ -2814,22 +3176,28 @@ export function createHudUI(root, options = {}) {
     }
 
     function groupItemTypeLabel(type) {
-        return type === 'bar' ? 'Progress bar' : type === 'text' ? 'Text' : '';
+        if (type === 'bar') return 'Progress bar';
+        if (type === 'value') return 'Value';
+        if (type === 'list') return 'List';
+        return type === 'text' ? 'Text' : '';
     }
 
     function updateGroupItemSummary(row) {
         const summary = row?.querySelector('.hud-menu-group-summary');
         if (!summary) return;
-        const type = row.dataset.type === 'text' || row.dataset.type === 'bar' ? row.dataset.type : '';
+        const type = ['text', 'bar', 'value', 'list'].includes(row.dataset.type) ? row.dataset.type : '';
         if (!type) {
             summary.textContent = '';
             return;
         }
         const name = (row.querySelector('.hud-menu-group-name')?.value ?? row._groupNameDraft ?? '').trim() || 'Unnamed';
         let detail = groupItemTypeLabel(type);
-        if (type === 'text') {
+        if (type === 'text' || type === 'list') {
             const count = row.querySelectorAll('.hud-menu-group-fields .hud-menu-meter-edit').length;
             detail += ` · ${count} field${count === 1 ? '' : 's'}`;
+        } else if (type === 'value') {
+            const unit = row.querySelector('.hud-menu-group-unit')?.value.replace(/\s+/g, ' ').trim() ?? '';
+            if (unit) detail += ` · ${unit}`;
         } else {
             const count = row.querySelectorAll('.hud-menu-group-bars .hud-menu-meter-edit').length;
             const sourceByValue = { single: 'Single', fixed: 'Fixed names', dynamic: 'From story' };
@@ -2869,7 +3237,13 @@ export function createHudUI(root, options = {}) {
         input.maxLength = MAX_LABEL_LENGTH;
         input.autocomplete = 'off';
         input.className = 'hud-menu-group-name';
-        input.placeholder = type === 'bar' ? 'e.g. HP' : 'e.g. Name';
+        input.placeholder = type === 'bar'
+            ? 'e.g. HP'
+            : type === 'value'
+                ? 'e.g. Money'
+                : type === 'list'
+                    ? 'e.g. Quests'
+                    : 'e.g. Name';
         input.value = row._groupNameDraft ?? '';
         input.setAttribute('aria-label', 'Item name');
         input.addEventListener('input', () => {
@@ -2882,8 +3256,9 @@ export function createHudUI(root, options = {}) {
 
     function renderGroupItemBody(row, type, data = {}) {
         row.querySelector('.hud-menu-group-body')?.remove();
-        row.dataset.type = type === 'text' || type === 'bar' ? type : '';
-        if (type !== 'text' && type !== 'bar') {
+        const validType = ['text', 'bar', 'value', 'list'].includes(type);
+        row.dataset.type = validType ? type : '';
+        if (!validType) {
             applyGroupItemCollapsed(row);
             return;
         }
@@ -2892,21 +3267,51 @@ export function createHudUI(root, options = {}) {
         const body = make('div', 'hud-menu-group-body');
         let initialSource = 'single';
 
-        if (type === 'text') {
-            body.append(makeGroupNameField(row, 'text'));
+        if (type === 'text' || type === 'list') {
+            const isList = type === 'list';
+            body.append(makeGroupNameField(row, type));
             const fieldWrap = make('div', 'hud-menu-field');
-            fieldWrap.append(make('div', 'hud-menu-label', 'Fields'));
+            fieldWrap.append(make('div', 'hud-menu-label', isList ? 'Entry fields' : 'Fields'));
             const list = make('div', 'hud-menu-meter-list hud-menu-group-fields');
-            renderFieldRows(data.type === 'text' ? data.fields : [], list);
+            const fields = isList
+                ? listFieldsOf({ fields: data.type === 'list' ? data.fields : [] })
+                : (data.type === 'text' ? data.fields : []);
+            renderFieldRows(fields, list, isList ? { allowDelta: false } : {});
             const addBtn = make('button', 'hud-menu-btn hud-menu-group-add-field interactable');
             addBtn.type = 'button';
             addBtn.append(makeIcon('fa-solid fa-plus'), document.createTextNode(' Add field'));
             fieldWrap.append(
                 list,
                 addBtn,
-                make('div', 'hud-menu-hint', 'One field shows plain text under the item name; two or more become labeled rows with their own icons.'),
+                make('div', 'hud-menu-hint', isList
+                    ? 'Each entry is a summary row with a title; tapping the title expands the remaining fields. The first field is the title, the rest are the details. The AI returns a JSON array of entries.'
+                    : 'One field shows plain text under the item name; two or more become labeled rows with their own icons.'),
             );
             body.append(fieldWrap);
+        } else if (type === 'value') {
+            body.append(makeGroupNameField(row, 'value'));
+            const unitWrap = make('div', 'hud-menu-field');
+            const unitLabel = document.createElement('label');
+            unitLabel.textContent = 'Unit (optional)';
+            const unitInput = document.createElement('input');
+            unitInput.type = 'text';
+            unitInput.maxLength = MAX_UNIT_LENGTH;
+            unitInput.autocomplete = 'off';
+            unitInput.className = 'hud-menu-group-unit';
+            unitInput.placeholder = 'e.g. $, %, km, gold';
+            unitInput.value = data.type === 'value' && typeof data.unit === 'string' ? data.unit : '';
+            unitLabel.append(unitInput);
+            unitWrap.append(
+                unitLabel,
+                make('div', 'hud-menu-hint', 'Appended after the number when shown. The AI returns only the number — leave this empty for no unit.'),
+            );
+            const deltaLabel = make('label', 'hud-menu-check');
+            const deltaInput = document.createElement('input');
+            deltaInput.type = 'checkbox';
+            deltaInput.className = 'hud-menu-group-value-delta';
+            deltaInput.checked = data.type === 'value' && data.showDelta === true;
+            deltaLabel.append(deltaInput, document.createTextNode('Show change (↑/↓)'));
+            body.append(unitWrap, deltaLabel);
         } else {
             const subjectCfg = data.type === 'bar' ? (data.subject ?? {}) : {};
             body.append(makeGroupNameField(row, 'bar'));
@@ -3021,13 +3426,13 @@ export function createHudUI(root, options = {}) {
         placeholder.value = '';
         placeholder.textContent = 'Choose Data Type';
         select.append(placeholder);
-        for (const [value, text] of [['text', 'Text'], ['bar', 'Progress bar']]) {
+        for (const [value, text] of [['text', 'Text'], ['value', 'Value'], ['list', 'List'], ['bar', 'Progress bar']]) {
             const option = document.createElement('option');
             option.value = value;
             option.textContent = text;
             select.append(option);
         }
-        select.value = child.type === 'text' || child.type === 'bar' ? child.type : '';
+        select.value = ['text', 'value', 'list', 'bar'].includes(child.type) ? child.type : '';
         select.addEventListener('change', () => {
             const draft = row.querySelector('.hud-menu-group-name')?.value;
             if (draft !== undefined) row._groupNameDraft = draft;
@@ -3061,7 +3466,8 @@ export function createHudUI(root, options = {}) {
             updateGroupRemoveButtons();
             setSheetError('');
         });
-        head.append(select, collapse, remove);
+        const move = makeMoveButtons();
+        head.append(select, move.up, move.down, collapse, remove);
         row.append(head, make('div', 'hud-menu-group-summary'));
 
         if (select.value) renderGroupItemBody(row, select.value, child);
@@ -3145,7 +3551,7 @@ export function createHudUI(root, options = {}) {
         const children = [];
         for (const row of rows) {
             const type = row.querySelector('.hud-menu-group-type-select')?.value ?? '';
-            if (type !== 'text' && type !== 'bar') {
+            if (!['text', 'value', 'list', 'bar'].includes(type)) {
                 return { error: 'Choose a Data Type for every item in the group, or remove the empty ones.' };
             }
             const name = row.querySelector('.hud-menu-group-name')?.value.trim() ?? '';
@@ -3158,6 +3564,18 @@ export function createHudUI(root, options = {}) {
                 const fieldsResult = readFieldRows(row.querySelector('.hud-menu-group-fields'));
                 if (fieldsResult.error) return { error: `${label}: ${fieldsResult.error}` };
                 item.fields = fieldsResult.fields;
+            } else if (type === 'list') {
+                const fieldsResult = readFieldRows(row.querySelector('.hud-menu-group-fields'), {
+                    allowDelta: false,
+                    defaultLabels: DEFAULT_LIST_FIELDS.map(field => field.label),
+                    errorSubject: 'A list',
+                });
+                if (fieldsResult.error) return { error: `${label}: ${fieldsResult.error}` };
+                item.fields = fieldsResult.fields;
+            } else if (type === 'value') {
+                const rawUnit = row.querySelector('.hud-menu-group-unit')?.value ?? '';
+                item.unit = rawUnit.replace(/\s+/g, ' ').trim().slice(0, MAX_UNIT_LENGTH);
+                if (row.querySelector('.hud-menu-group-value-delta')?.checked) item.showDelta = true;
             } else {
                 const barsResult = readBarRows(row.querySelector('.hud-menu-group-bars'));
                 if (barsResult.error) return { error: `${label}: ${barsResult.error}` };
@@ -3449,7 +3867,7 @@ export function createHudUI(root, options = {}) {
         const groupUploads = [];
         if (type === 'group') {
             for (const [childIndex, child] of groupData.entries()) {
-                if (child.type !== 'text') continue;
+                if (child.type !== 'text' && child.type !== 'list') continue;
                 for (const [fieldIndex, field] of (child.fields ?? []).entries()) {
                     if (field.pendingBase64) {
                         groupUploads.push({
@@ -3549,6 +3967,13 @@ export function createHudUI(root, options = {}) {
                 delete existing.tracker.showDelta;
             } else if (!valueShowDelta) {
                 delete existing.tracker.showDelta;
+            }
+            if (type === 'group') {
+                const groupLayout = normalizeGroupLayout(existing.tracker.groupLayout, childrenData);
+                if (Object.keys(groupLayout.items).length > 0) existing.tracker.groupLayout = groupLayout;
+                else delete existing.tracker.groupLayout;
+            } else {
+                delete existing.tracker.groupLayout;
             }
         } else {
             tab.items.push(createTracker({ ...data, id: currentSheet.draftId, enabled: true }));
@@ -3924,6 +4349,11 @@ export function createHudUI(root, options = {}) {
         });
         function wireFieldList(listId) {
             on(listId, 'click', (event) => {
+                const moveBtn = event.target.closest?.('.hud-menu-move-up, .hud-menu-move-down');
+                if (moveBtn) {
+                    moveRow(moveBtn);
+                    return;
+                }
                 const removeIcon = event.target.closest?.('.hud-menu-field-icon-remove');
                 if (removeIcon) {
                     const row = removeIcon.closest('.hud-menu-meter-edit');
@@ -4040,18 +4470,24 @@ export function createHudUI(root, options = {}) {
         on('hud_menu_tr_group_items', 'click', (event) => {
             if (!sheet) return;
             const target = event.target;
+            const moveBtn = target.closest?.('.hud-menu-move-up, .hud-menu-move-down');
+            if (moveBtn) {
+                moveRow(moveBtn);
+                return;
+            }
             const addField = target.closest?.('.hud-menu-group-add-field');
             if (addField) {
                 const row = addField.closest('.hud-menu-group-item');
                 const list = row?.querySelector('.hud-menu-group-fields');
                 if (!list) return;
+                const isList = row.dataset.type === 'list';
                 const count = list.querySelectorAll('.hud-menu-meter-edit').length;
                 if (count >= MAX_FIELDS) {
-                    setSheetError(`A text group can have at most ${MAX_FIELDS} fields.`);
+                    setSheetError(`${isList ? 'A list' : 'A text group'} can have at most ${MAX_FIELDS} fields.`);
                     return;
                 }
                 setSheetError('');
-                list.append(createFieldRow({}, count));
+                list.append(createFieldRow({}, count, isList ? { allowDelta: false } : {}));
                 updateFieldRemoveButtons(list);
                 const labels = list.querySelectorAll('.hud-menu-meter-label-input');
                 labels[labels.length - 1]?.focus();
@@ -4165,6 +4601,11 @@ export function createHudUI(root, options = {}) {
             labels[labels.length - 1]?.focus();
         });
         on('hud_menu_tr_bars', 'click', (event) => {
+            const moveBtn = event.target.closest?.('.hud-menu-move-up, .hud-menu-move-down');
+            if (moveBtn) {
+                moveRow(moveBtn);
+                return;
+            }
             const button = event.target.closest('.hud-menu-meter-remove');
             if (!button) return;
             const list = byId('hud_menu_tr_bars');

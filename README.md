@@ -5,7 +5,7 @@ A mobile-first UI extension for [SillyTavern](https://github.com/SillyTavern/Sil
 - **Read-only main page** — cards only, so accidental taps can't change anything. Editing happens in a separate Settings page, and card arrangement only changes in an explicit *Customize layout* mode.
 - **Profiles** — every profile is a save file for a whole HUD Menu: its own tabs, trackers and card layout. Switch between profiles from Settings, create, rename, copy or delete them, and link one or more character cards to a profile so it is selected automatically when you chat with that character.
 - **You define the trackers** — each profile holds its own tabs and trackers, each with a name, a prompt, a data type, and an optional icon.
-- **Five data types** — **Text** (free-form text of any length), **Value** (a single number — integer or decimal — with an optional display unit), **List** (a collapsible list of entries such as quests, each with a title and details you expand by tapping), **Progress bar** (one or more bars for a single value, or one card per subject with a fixed list of names or subjects discovered from the story), or **Group** (several related trackers of different types bundled into one card with a single shared prompt).
+- **Five data types** — **Text** (free-form text of any length), **Value** (a single number — integer or decimal — with an optional display unit), **List** (a collapsible list of entries such as quests, each with a title and details you expand by tapping), **Progress bar** (one or more bars for a single value, or one card per subject with a fixed list of names or subjects discovered from the story), or **Group** (several related trackers — Text, Value, List or Progress bar — bundled into one card with a single shared prompt).
 - **Hidden JSON contract** — every AI reply ends with an invisible fenced JSON block that SillyTavern never shows in chat. The HUD parses it and updates the cards.
 
 ## Install
@@ -47,13 +47,15 @@ A **tab** has a name, an optional emoji, and an optional background image (set i
 | --- | --- |
 | Name | Also used to suggest the JSON key (editable under *Advanced*) |
 | Prompt | What to track, how values change, and how long/format text should be; `{{char}}` and `{{user}}` macros work |
-| Data type | `Text` (one value, or a group of labelled fields in one card), `Value` (a single number with an optional display unit), `List` (a collapsible list of entries with a title and detail fields, e.g. quests), `Progress bar` (one or more bars with label, min, max and color) or `Group` (a bundle of Text and Progress bar items sharing one card and prompt) |
-| Icon | Emoji, or an uploaded image. Uploading opens a crop box (square with rounded corners for the **Default** avatar style, or a circle for the **Circle** style) and stores the cropped 128×128 PNG in your SillyTavern user files (each field of a Text group or List tracker, and each Text item field inside a Group, can also have its own icon) |
+| Data type | `Text` (one value, or a group of labelled fields in one card), `Value` (a single number with an optional display unit), `List` (a collapsible list of entries with a title and detail fields, e.g. quests), `Progress bar` (one or more bars with label, min, max and color) or `Group` (a bundle of Text, Value, List and Progress bar items sharing one card and prompt) |
+| Icon | Emoji, or an uploaded image. Uploading opens a crop box (square with rounded corners for the **Default** avatar style, or a circle for the **Circle** style) and stores the cropped 128×128 PNG in your SillyTavern user files (each field of a Text group or List tracker, and each Text or List item field inside a Group, can also have its own icon) |
 | Horizontal scrollbar | Off by default — text wraps and bars fit inside the card. Tick **Horizontal scrollbar** to keep text lines and bars at their full width and scroll the card sideways |
 | Background image | Optional, with its own opacity slider: **None**, **Whole card** (one image behind the entire tracker card), or **Title & content** (one image for the tracker title bar and another for the content area, each with its own opacity) |
 | Change scan depth | 2–50 (default 2). How many recent AI replies the change indicator compares: 2 compares the newest reply with the one before it, 3 compares with the reply two replies back, and so on. Used by Text, Progress bar and Value trackers; List trackers don't show change indicators |
 
 Enable switches decide which trackers are actually sent to the AI; disabled ones stay configured but are excluded from the prompt and hidden from the HUD.
+
+Every editable list in the tracker editor — the fields of a Text tracker, the entry fields of a List tracker, the bars of a Progress bar tracker and the items of a Group — has **↑ / ↓** arrow buttons on each row to move that field, bar or item up or down. The order is saved as the order shown on the HUD and, for group items, the order of the keys in the group schema and card. The first row's ↑ and the last row's ↓ are disabled, and the arrows are hidden while the list has only one row.
 
 The tracker editor's **Icon** section also has an **Avatar style** switch: **Default** uses the rounded-square icon frame, while **Circle** frames the tracker icon as a round avatar in cards and lists. The crop box follows whichever style is selected when you upload an image.
 
@@ -132,11 +134,13 @@ Examples:
 
 ### Group trackers
 
-A **Group** bundles several related trackers of different types into **one card** with **one shared prompt**. For example, a character card can show a name and status as text and HP and MP as bars in the same block:
+A **Group** bundles several related trackers of different types into **one card** with **one shared prompt**. For example, a character card can show a name and status as text, gold as a Value, quests as a List and HP and MP as bars in the same block:
 
 ```
 Max Henderson
   Name     Max Henderson
+  Gold     125.5 gp   ↑ +25.5
+  Quests   Find the key ▸ / Open the gate ▸
   HP       80 / 100
   MP       30 / 50
   Status   healthy
@@ -146,17 +150,19 @@ Configure it in the tracker editor:
 
 - **Name** is the title of the group card.
 - **Prompt** describes the whole group — what each item is and how the values change.
-- Data type **Group** shows a **Group items** list that starts with one dropdown reading **Choose Data Type**. Press **+ Add item** to add more dropdowns. Each dropdown offers the existing data types — **Text** or **Progress bar** — and picking one opens that type's settings for the item (List and Value trackers are added from the main Data type selector, not inside a Group):
+- Data type **Group** shows a **Group items** list that starts with one dropdown reading **Choose Data Type**. Press **+ Add item** to add more dropdowns. Each dropdown offers **Text**, **Value**, **List** or **Progress bar**, and picking one opens that type's settings for the item:
   - **Text**: item name, plus its own **Fields** list (one field = plain text, two or more fields = labelled rows with their own icons).
+  - **Value**: item name, an optional **Unit** (appended after the number on the HUD, e.g. `gp`) and **Show change (↑/↓)**. The AI returns only the plain number; 0, negative and decimal values all work.
+  - **List**: item name, plus its own **Entry fields** list (defaults to **Title** and **Detail**; first field is the summary title, the rest expand when tapped, and each field can have its own icon).
   - **Progress bar**: item name, plus its own **Bars** and **Subjects** settings (Single, Fixed names or From story).
-- Items keep their order, can be removed with the trash button, and a group can hold up to 20 items.
+- Items keep their order, can be moved up or down with the **↑ / ↓** arrows in the item header and removed with the trash button, and a group can hold up to 20 items.
 - Each item with a chosen data type has a small arrow button in its header to collapse its settings. A collapsed item shows a one-line summary (name, type and counts) instead of the full form; the arrow expands it again without losing anything already entered, so you can keep several items of different types compact while editing the rest.
 
-The group is stored under its own JSON key as an object keyed by the item keys. Text items are strings (or objects of fields when they have two or more fields); Progress bar items are numbers (one bar), objects of bar keys (several bars) or objects keyed by subject names when the item uses subjects. For example:
+The group is stored under its own JSON key as an object keyed by the item keys. Text items are strings (or objects of fields when they have two or more fields); Value items are plain numbers (the unit is display-only); List items are arrays of entry objects using the list's field keys; Progress bar items are numbers (one bar), objects of bar keys (several bars) or objects keyed by subject names when the item uses subjects. For example:
 
 ````
 ```hud-menu
-{"max_henderson": {"name": "Max Henderson", "hp": 80, "mp": 30, "status": "healthy"}}
+{"max_henderson": {"name": "Max Henderson", "gold": 125.5, "quests": [{"title": "Find the key", "detail": "Ask the blacksmith"}], "hp": 80, "mp": 30, "status": "healthy"}}
 ```
 ````
 
@@ -168,7 +174,7 @@ Older settings are migrated automatically: `text` and `prose` become **Text**; `
 
 Any text field, progress bar or Value tracker (not List entries) can show how much its numeric value changed since an earlier AI reply — a green **↑ +N** when it went up and a red **↓ -N** when it went down. It's purely visual and doesn't change the prompt or what the AI sends.
 
-- Tick **Show change (↑/↓)** in the tracker editor on the text field or bar you want to watch (in a text group, on each field row; in a group tracker, on each text field or bar of an item). The setting is stored per field/bar, so you can mix and match in the same card.
+- Tick **Show change (↑/↓)** in the tracker editor on the text field or bar you want to watch (in a text group, on each field row; in a group tracker, on each text field, bar or Value item). The setting is stored per field/bar/item, so you can mix and match in the same card.
 - Set the tracker's **Change scan depth** (2–50, default 2) to choose how far back to compare: depth 2 compares the newest AI reply with the reply before it, depth 3 compares with the reply two replies back, and so on. Each tracker has its own depth.
 - The change is calculated locally from the parsed HUD values in your chat: the HUD builds the value it would show for the chat stopped before the newest reply (or replies) and subtracts it from the current value.
 - The badge only appears when the value is numeric and actually changed — unchanged values, non-numeric text and replies that are too old or missing are left blank.
@@ -181,6 +187,7 @@ Cards are placed freely on a pixel canvas. Tap **Customize layout** above the ca
 - Drag a card to move it anywhere; it follows your finger continuously instead of snapping to cells.
 - Drag the striped corner grip to resize a card freely in both width and height — as large or small as you want.
 - Cards can't overlap — dropping onto another card snaps back.
+- **Group cards can be arranged inside too:** in Customize layout mode, each item inside a Group card can be dragged to a new position and resized with its own corner grip. This lets you put many group items side by side (for example a two-column layout) or give important items more room. The first drag converts the Group's stacked layout to a freeform one; items can't overlap, invalid drops snap back, and the arrangement is saved per group tracker (it scales horizontally with the card width and screen size, while heights stay as you set them). **Reset** also clears Group item layouts and restores the default stacked order.
 - Every card body scrolls vertically when its content is larger than the card. Horizontal scrolling is off by default so text wraps and bars fit the card; tick **Horizontal scrollbar** in a tracker's editor to let that tracker's card scroll sideways at full content width.
 - Background images and their opacity are set per tracker (whole card, or title bar and content separately) and per tab in their respective editors. They are cropped to the current box size when uploaded; resizing a card afterwards stretches the existing image until you upload and crop a new one for the new size.
 - **Reset** returns the tab to the default layout, **Done** (or `Esc`) leaves layout mode.

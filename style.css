@@ -2102,6 +2102,14 @@
     overflow-wrap: anywhere;
 }
 
+#hud_menu_root .hud-menu-group-item .hud-menu-value-number {
+    font-size: 24px;
+}
+
+#hud_menu_root .hud-menu-group-item .hud-menu-list-entries {
+    width: 100%;
+}
+
 #hud_menu_root .hud-menu-group-item .hud-menu-subject-bars {
     gap: 6px;
 }
@@ -2273,6 +2281,106 @@
 #hud_menu_root .hud-menu-hscroll .hud-menu-value-unit {
     white-space: pre;
     overflow-wrap: normal;
+}
+
+/* ---------- Group item freeform layout (Customize layout mode) ---------- */
+
+#hud_menu_root .hud-menu-group-list.is-freeform {
+    position: relative;
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+}
+
+#hud_menu_root .hud-menu-hscroll .hud-menu-group-list.is-freeform {
+    width: 100%;
+    min-width: 100%;
+}
+
+#hud_menu_root .hud-menu-group-list.is-freeform .hud-menu-group-item {
+    position: absolute;
+    min-width: 0;
+    overflow: hidden;
+}
+
+#hud_menu_root .hud-menu-group-list.is-freeform .hud-menu-group-item:last-child {
+    padding-bottom: 9px;
+    border-bottom: 1px solid var(--hud-border);
+}
+
+#hud_menu_root .hud-menu-group-resize {
+    display: none;
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 4;
+    width: 26px;
+    height: 26px;
+    cursor: nwse-resize;
+    touch-action: none;
+    color: var(--hud-accent);
+    background:
+        linear-gradient(135deg, transparent 46%, currentColor 46%, currentColor 52%, transparent 52%,
+            transparent 64%, currentColor 64%, currentColor 70%, transparent 70%);
+    opacity: 0.9;
+}
+
+#hud_menu_root .hud-menu-cards.is-editing .hud-menu-group-list:not(.is-freeform) .hud-menu-group-item {
+    position: relative;
+}
+
+#hud_menu_root .hud-menu-cards.is-editing .hud-menu-group-list .hud-menu-group-item {
+    touch-action: none;
+    border: 1px dashed var(--hud-accent);
+    border-radius: 8px;
+    padding: 6px;
+    cursor: grab;
+}
+
+#hud_menu_root .hud-menu-cards.is-editing .hud-menu-group-list .hud-menu-group-item.is-dragging {
+    cursor: grabbing;
+    z-index: 2;
+    opacity: 0.92;
+}
+
+#hud_menu_root .hud-menu-cards.is-editing .hud-menu-group-list .hud-menu-group-item.is-invalid {
+    border-color: var(--hud-danger);
+    box-shadow: 0 0 0 1px var(--hud-danger);
+}
+
+#hud_menu_root .hud-menu-cards.is-editing .hud-menu-group-list .hud-menu-group-item .hud-menu-group-resize {
+    display: block;
+}
+
+/* ---------- Reorder arrows in editor lists ---------- */
+
+#hud_menu_root .hud-menu-move-btn {
+    flex: none;
+    width: 34px;
+    height: 40px;
+    padding: 0;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    opacity: 0.72;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#hud_menu_root .hud-menu-move-btn:active:not(:disabled) {
+    background: var(--hud-surface-strong);
+    opacity: 1;
+}
+
+#hud_menu_root .hud-menu-move-btn:disabled {
+    opacity: 0.25;
+    cursor: default;
 }
 
 /* ---------- Group item editor ---------- */

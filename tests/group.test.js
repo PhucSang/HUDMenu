@@ -439,3 +439,246 @@ test('allIconPaths includes icons used inside Group text items', () => {
     const paths = allIconPaths(settings).sort();
     assert.deepEqual(paths, ['/user/files/group.png', '/user/files/mood.png']);
 });
+
+test('normalizeSettings accepts Value and List items inside a Group', () => {
+    const settings = normalizeSettings({
+        tabs: [{
+            id: 'tab_1',
+            name: 'Status',
+            items: [{
+                id: 'tr_party',
+                key: 'party',
+                label: 'Party',
+                prompt: 'Track the party.',
+                type: 'group',
+                children: [
+                    { label: 'Gold', type: 'value', unit: '  gold  ', showDelta: true },
+                    { key: 'quests', label: 'Quests', type: 'list', fields: [{ label: 'Quest' }, { label: 'Notes', emoji: '📝' }] },
+                    { label: 'Score', type: 'value', showDelta: false },
+                    { label: 'Empty list', type: 'list' },
+                ],
+            }],
+        }],
+    });
+
+    const children = settings.tabs[0].items[0].children;
+    assert.deepEqual(children.map(child => [child.key, child.type]), [
+        ['gold', 'value'],
+        ['quests', 'list'],
+        ['score', 'value'],
+        ['empty_list', 'list'],
+    ]);
+
+    const [gold, quests, score, emptyList] = children;
+    assert.equal(gold.unit, 'gold');
+    assert.equal(gold.showDelta, true);
+    assert.deepEqual(gold.fields, []);
+    assert.deepEqual(gold.bars, []);
+    assert.deepEqual(gold.subject, { source: 'single', names: [], keepReplies: null, maxSubjects: null });
+
+    assert.deepEqual(quests.fields.map(field => [field.key, field.label]), [['quest', 'Quest'], ['notes', 'Notes']]);
+    assert.equal(quests.fields[1].emoji, '📝');
+    assert.equal('unit' in quests, false);
+    assert.equal('showDelta' in quests, false);
+
+    assert.equal(score.unit, '');
+    assert.equal('showDelta' in score, false);
+
+    assert.deepEqual(emptyList.fields.map(field => field.key), ['title', 'detail']);
+    assert.equal('unit' in emptyList, false);
+});
+
+test('normalizeSettings keeps a Group item layout only for existing items', () => {
+    const rawLayout = {
+        width: 340,
+        items: {
+            hp: { x: 0, y: 0, w: 165, h: 80 },
+            mp: { x: 175, y: 0, w: 165, h: 80 },
+            missing: { x: 0, y: 100, w: 100, h: 60 },
+            bad: { x: 'nope' },
+        },
+    };
+    const settings = normalizeSettings({
+        tabs: [{
+            id: 'tab_1',
+            name: 'Status',
+            items: [
+                {
+                    key: 'party',
+                    label: 'Party',
+                    type: 'group',
+                    groupLayout: rawLayout,
+                    children: [
+                        { key: 'hp', label: 'HP', type: 'bar' },
+                        { key: 'mp', label: 'MP', type: 'bar' },
+                    ],
+                },
+                {
+                    key: 'plain',
+                    label: 'Plain',
+                    type: 'text',
+                    groupLayout: rawLayout,
+                },
+            ],
+        }],
+    });
+
+    const [group, plain] = settings.tabs[0].items;
+    assert.deepEqual(group.groupLayout, {
+        width: 340,
+        items: {
+            hp: { x: 0, y: 0, w: 165, h: 80 },
+            mp: { x: 175, y: 0, w: 165, h: 80 },
+        },
+    });
+    assert.equal('groupLayout' in plain, false);
+
+    const noLayout = normalizeSettings({
+        tabs: [{ id: 'tab_1', name: 'Status', items: [{ key: 'party', label: 'Party', type: 'group', groupLayout: { items: {} }, children: [{ key: 'hp', label: 'HP', type: 'bar' }] }] }],
+    });
+    assert.equal('groupLayout' in noLayout.tabs[0].items[0], false);
+});
+
+test('computeState resolves Value and List items nested inside a Group', () => {
+    const tracker = {
+        key: 'party',
+        label: 'Party',
+        prompt: 'Track the party.',
+        type: 'group',
+        enabled: true,
+        children: [
+            { key: 'gold', label: 'Gold', type: 'value', unit: 'gp', showDelta: true },
+            {
+                key: 'quests',
+                label: 'Quests',
+                type: 'list',
+                fields: [{ key: 'title', label: 'Title' }, { key: 'detail', label: 'Detail' }],
+            },
+            textChild('mood', 'Mood'),
+        ],
+    };
+
+    const empty = computeState([], [tracker]);
+    assert.deepEqual(empty.values.party.children, {
+        gold: null,
+        quests: { entries: [] },
+        mood: null,
+    });
+
+    const first = assistant(block({
+        party: {
+            gold: 10,
+            quests: [{ title: 'Find the key', detail: 'Ask the blacksmith' }],
+            mood: 'calm',
+        },
+    }));
+    const second = assistant(block({
+        party: {
+            gold: 0,
+            quests: [{ title: 'Open the gate', detail: 'At noon' }, { title: 'Rest', detail: '' }],
+        },
+    }));
+    const state = computeState([first, second], [tracker]);
+    assert.deepEqual(state.values.party.children, {
+        gold: 0,
+        quests: {
+            entries: [
+                { title: 'Open the gate', detail: 'At noon' },
+                { title: 'Rest', detail: '' },
+            ],
+        },
+        mood: 'calm',
+    });
+    assert.equal(state.warnings.party, 'missing');
+
+    // Invalid value / list fall back to older replies; invalid wins in the warning.
+    const invalid = computeState([
+        first,
+        assistant(block({ party: { gold: '$10', quests: true, mood: 'tense' } })),
+    ], [tracker]);
+    assert.equal(invalid.values.party.children.gold, 10);
+    assert.deepEqual(invalid.values.party.children.quests, {
+        entries: [{ title: 'Find the key', detail: 'Ask the blacksmith' }],
+    });
+    assert.equal(invalid.values.party.children.mood, 'tense');
+    assert.equal(invalid.warnings.party, 'invalid');
+});
+
+test('computeState reports Value item deltas inside a Group and skips List items', () => {
+    const tracker = {
+        key: 'party',
+        label: 'Party',
+        prompt: 'Track the party.',
+        type: 'group',
+        enabled: true,
+        deltaDepth: 2,
+        children: [
+            { key: 'gold', label: 'Gold', type: 'value', showDelta: true },
+            { key: 'lvl', label: 'Level', type: 'value', showDelta: false },
+            {
+                key: 'quests',
+                label: 'Quests',
+                type: 'list',
+                fields: [{ key: 'title', label: 'Title' }, { key: 'detail', label: 'Detail' }],
+            },
+        ],
+    };
+    const chat = [
+        assistant(block({ party: { gold: 100, lvl: 1, quests: [{ title: 'A', detail: '' }] } })),
+        assistant(block({ party: { gold: 87.5, lvl: 2, quests: [{ title: 'B', detail: '' }] } })),
+    ];
+    const state = computeState(chat, [tracker]);
+    assert.deepEqual(state.deltas.party.children, {
+        gold: { value: -12.5 },
+        lvl: { value: 1 },
+    });
+    assert.equal('quests' in state.deltas.party.children, false);
+
+    const noDelta = computeState(chat, [
+        { ...tracker, children: tracker.children.map(child => (child.key === 'gold' ? { ...child, showDelta: false } : child)) },
+    ]);
+    assert.deepEqual(noDelta.deltas, {});
+});
+
+test('buildHudPrompt describes Value and List items inside a Group', () => {
+    const tracker = {
+        key: 'party',
+        label: 'Party',
+        prompt: 'Track the party.',
+        type: 'group',
+        enabled: true,
+        children: [
+            { key: 'gold', label: 'Gold', type: 'value', unit: 'gp', showDelta: true },
+            {
+                key: 'quests',
+                label: 'Quests',
+                type: 'list',
+                fields: [{ key: 'title', label: 'Title' }, { key: 'detail', label: 'Detail' }],
+            },
+        ],
+    };
+    const prompt = buildHudPrompt([tracker]);
+    assert.match(prompt, /```hud-menu\n\{"party":\{"gold":0,"quests":\[\{"title":"","detail":""\}\]\}\}\n```/);
+    assert.match(prompt, /"gold" \(Gold, value\): output only a plain JSON number \(integer or decimal, e\.g\. 12 or 12\.5\)\./);
+    assert.match(prompt, /"quests" \(Quests, list\): a JSON array with one object per entry, using these field keys: "title" \(Title, shown as the entry title\), "detail" \(Detail\)\./);
+    assert.match(prompt, /Group keys: an object using the item keys listed for that group; each item value follows the rule of its own type/);
+
+    const values = {
+        party: {
+            children: {
+                gold: 42.5,
+                quests: { entries: [{ title: 'Find the key', detail: 'Ask around' }] },
+            },
+        },
+    };
+    assert.deepEqual(currentValuesOf([tracker], values), {
+        party: {
+            gold: 42.5,
+            quests: [{ title: 'Find the key', detail: 'Ask around' }],
+        },
+    });
+    assert.deepEqual(currentValuesOf([tracker], { party: { children: { gold: 0, quests: { entries: [] } } } }), {
+        party: { gold: 0 },
+    });
+});
+

@@ -408,8 +408,8 @@ export function normalizeListFields(raw) {
 }
 
 /**
- * Normalizes the child items of a Group tracker. Every item is a Text or Progress bar
- * tracker without its own prompt; its key is unique inside the group.
+ * Normalizes the child items of a Group tracker. Every item is a Text, Value, List or
+ * Progress bar tracker without its own prompt; its key is unique inside the group.
  * @param {any} rawChildren
  */
 export function normalizeGroupChildren(rawChildren) {
@@ -418,27 +418,57 @@ export function normalizeGroupChildren(rawChildren) {
 
     for (const rawChild of Array.isArray(rawChildren) ? rawChildren : []) {
         if (!rawChild || typeof rawChild !== 'object' || Array.isArray(rawChild)) continue;
-        const type = rawChild.type === 'text' || rawChild.type === 'bar' ? rawChild.type : '';
+        const type = ['text', 'bar', 'value', 'list'].includes(rawChild.type) ? rawChild.type : '';
         if (!type) continue;
 
+        const fallbackLabel = { bar: 'Bar', text: 'Text', value: 'Value', list: 'List' }[type];
         const rawLabel = typeof rawChild.label === 'string' ? rawChild.label.trim() : '';
-        const label = (rawLabel || (type === 'bar' ? 'Bar' : 'Text')).slice(0, MAX_LABEL_LENGTH);
+        const label = (rawLabel || fallbackLabel).slice(0, MAX_LABEL_LENGTH);
         let key = isValidKey(rawChild.key) ? rawChild.key : slugify(label);
         key = makeUniqueKey(key, usedKeys);
         usedKeys.add(key);
 
-        children.push({
+        const child = {
             key,
             label,
             type,
-            fields: type === 'text' ? normalizeTextFields(rawChild) : [],
+            fields: type === 'text' ? normalizeTextFields(rawChild) : type === 'list' ? normalizeListFields(rawChild) : [],
             bars: type === 'bar' ? normalizeBars(rawChild) : [],
             subject: normalizeSubjectConfig(rawChild, type),
-        });
+        };
+        if (type === 'value') {
+            child.unit = normalizeValueUnit(rawChild.unit);
+            if (rawChild.showDelta === true) child.showDelta = true;
+        }
+        children.push(child);
         if (children.length >= MAX_GROUP_ITEMS) break;
     }
 
     return children;
+}
+
+/**
+ * Normalizes the saved freeform layout of a Group card's items. Rectangles for items that
+ * no longer exist (or are unusable) are dropped; an empty layout means default flow.
+ * @param {any} raw
+ * @param {object[]} [children] normalized Group children
+ * @returns {{ width: number, items: Record<string, { x: number, y: number, w: number, h: number }> }}
+ */
+export function normalizeGroupLayout(raw, children = []) {
+    const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const validKeys = new Set(
+        (Array.isArray(children) ? children : [])
+            .map(child => (child && typeof child.key === 'string' ? child.key : ''))
+            .filter(Boolean),
+    );
+    const rawItems = source.items && typeof source.items === 'object' && !Array.isArray(source.items) ? source.items : {};
+    const items = {};
+    for (const [key, rawRect] of Object.entries(rawItems)) {
+        if (!validKeys.has(key)) continue;
+        const rect = sanitizeRect(rawRect);
+        if (rect) items[key] = rect;
+    }
+    return { width: sanitizeLayoutWidth(source.width), items };
 }
 
 function normalizeBackgroundOpacity(value, fallback = DEFAULT_BACKGROUND_OPACITY) {
@@ -550,6 +580,10 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
     if (type === 'value') {
         tracker.unit = normalizeValueUnit(raw.unit);
         if (raw.showDelta === true) tracker.showDelta = true;
+    }
+    if (type === 'group') {
+        const groupLayout = normalizeGroupLayout(raw.groupLayout, tracker.children);
+        if (Object.keys(groupLayout.items).length > 0) tracker.groupLayout = groupLayout;
     }
     return tracker;
 }

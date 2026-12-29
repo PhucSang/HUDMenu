@@ -474,6 +474,8 @@ function childValueIssue(child, raw) {
             ? singleBarValueIssue(raw, child)
             : subjectBarValueIssue(raw);
     }
+    if (child.type === 'value') return coerceTrackerValue(child, raw).ok ? null : 'invalid';
+    if (child.type === 'list') return normalizeListEntries(child, raw).ok ? null : 'invalid';
     return isTextFieldGroup(child) ? textGroupValueIssue(raw, child) : textValueIssue(raw, child);
 }
 
@@ -508,6 +510,8 @@ function emptyChildState(child) {
         const source = child.subject?.source ?? 'single';
         return source === 'single' ? emptySingleBarState(child) : emptySubjectState(child);
     }
+    if (child.type === 'value') return null;
+    if (child.type === 'list') return { entries: [] };
     if (isTextFieldGroup(child)) {
         return { fields: emptyBarValues(fieldsOf(child).map(field => field.key)) };
     }
@@ -543,6 +547,24 @@ function createGroupResolver(tracker, child) {
             kind: 'bar',
             bars: barsOf(child),
             done: new Set(),
+        };
+    }
+    if (child.type === 'value') {
+        return {
+            tracker,
+            child,
+            childKey: child.key,
+            kind: 'value',
+            done: false,
+        };
+    }
+    if (child.type === 'list') {
+        return {
+            tracker,
+            child,
+            childKey: child.key,
+            kind: 'list',
+            done: false,
         };
     }
     if (isTextFieldGroup(child)) {
@@ -808,6 +830,20 @@ function computeCoreState(chat, trackers) {
                     container[childKey] = result.value;
                     resolver.done = true;
                 }
+            } else if (kind === 'value') {
+                if (resolver.done) continue;
+                const result = coerceTrackerValue(child, raw);
+                if (result.ok) {
+                    container[childKey] = result.value;
+                    resolver.done = true;
+                }
+            } else if (kind === 'list') {
+                if (resolver.done) continue;
+                const result = normalizeListEntries(child, raw);
+                if (result.ok) {
+                    container[childKey] = { entries: result.entries };
+                    resolver.done = true;
+                }
             } else if (kind === 'text-group') {
                 if (!isPlainObject(raw)) continue;
                 const values = container[childKey]?.fields;
@@ -857,7 +893,7 @@ function computeCoreState(chat, trackers) {
             return barsOf(tracker).every(bar => done?.has(bar.key));
         });
         const allGroupsDone = groupResolvers.every(resolver => {
-            if (resolver.kind === 'text') return resolver.done;
+            if (resolver.kind === 'text' || resolver.kind === 'value' || resolver.kind === 'list') return resolver.done;
             if (resolver.kind === 'text-group') {
                 return resolver.fields.every(field => resolver.done.has(field.key));
             }
@@ -932,6 +968,11 @@ function groupTrackerDelta(tracker, current, previous) {
             out[child.key] = source === 'single'
                 ? singleBarTrackerDelta(child, cur, prev)
                 : subjectBarTrackerDelta(child, cur, prev);
+        } else if (child.type === 'value') {
+            out[child.key] = { value: numericDelta(cur, prev) };
+        } else if (child.type === 'list') {
+            // List entries are text and have no numeric change indicator.
+            continue;
         } else {
             out[child.key] = textTrackerDelta(child, cur, prev);
         }
@@ -957,7 +998,10 @@ function hasDeltaEnabled(tracker) {
     const anyFlag = list => Array.isArray(list) && list.some(item => item && item.showDelta === true);
     if (anyFlag(tracker?.fields) || anyFlag(tracker?.bars)) return true;
     if (Array.isArray(tracker?.children)) {
-        return tracker.children.some(child => anyFlag(child?.fields) || anyFlag(child?.bars));
+        return tracker.children.some(child =>
+            anyFlag(child?.fields)
+            || anyFlag(child?.bars)
+            || (child?.type === 'value' && child.showDelta === true));
     }
     return false;
 }
