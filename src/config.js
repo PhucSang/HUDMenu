@@ -24,6 +24,9 @@ export const TEMPLATE_ID = 'templates/hud';
 
 export const TRACKER_TYPES = Object.freeze(['text', 'bar', 'group']);
 
+/** How uploaded tracker icons are framed on the HUD. */
+export const ICON_SHAPES = Object.freeze(['default', 'circle']);
+
 /** Where the subject list of a bar tracker comes from. */
 export const SUBJECT_SOURCES = Object.freeze(['single', 'fixed', 'dynamic']);
 

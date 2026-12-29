@@ -37,7 +37,15 @@ import {
     slugify,
     uid,
 } from './store.js';
-import { deleteIconFile, prepareIconFile, uploadIconFile } from './icons.js';
+import {
+    ICON_CROP_MAX_ZOOM,
+    deleteIconFile,
+    openIconImage,
+    prepareIconFile,
+    renderCroppedIcon,
+    resolveIconCrop,
+    uploadIconFile,
+} from './icons.js';
 import {
     MAX_CARD_HEIGHT,
     MIN_CARD_HEIGHT,
@@ -176,6 +184,7 @@ export function createHudUI(root, options = {}) {
     let drag = null;
     let layoutEditing = false;
     let layoutDrag = null;
+    let crop = null;
     let initialized = false;
     const cleanupFns = [];
 
@@ -224,6 +233,7 @@ export function createHudUI(root, options = {}) {
 
     function appendIcon(container, tracker, defaultIconClass) {
         container.replaceChildren();
+        container.classList.toggle('hud-menu-icon-circle', tracker?.iconShape === 'circle');
         if (tracker.iconPath) {
             const img = document.createElement('img');
             img.src = tracker.iconPath;
@@ -791,6 +801,8 @@ export function createHudUI(root, options = {}) {
             else if (item.kind === 'bar-single') card = buildSingleBarCard(item.tracker);
             else if (item.kind === 'group') card = buildGroupCard(item.tracker);
             else card = buildTextCard(item.tracker);
+
+            if (item.tracker?.hScroll === true) card.classList.add('hud-menu-hscroll');
 
             const rect = placements[item.id];
             if (rect) {
@@ -1810,6 +1822,7 @@ export function createHudUI(root, options = {}) {
         if (!preview) return;
         preview.replaceChildren();
         if (!sheet) return;
+        preview.classList.toggle('hud-menu-icon-circle', sheet.iconShape === 'circle');
 
         if (sheet.icon.pendingDataUrl || sheet.icon.iconPath) {
             const img = document.createElement('img');
@@ -1822,6 +1835,205 @@ export function createHudUI(root, options = {}) {
         } else {
             preview.append(makeIcon('fa-solid fa-image'));
         }
+    }
+
+    /* ---------- Icon crop dialog ---------- */
+
+    function cropPointerList() {
+        return crop ? [...crop.pointers.values()] : [];
+    }
+
+    function cropPointerDistance(points) {
+        if (points.length < 2) return 0;
+        return Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+    }
+
+    function currentCropLayout() {
+        if (!crop) return null;
+        return resolveIconCrop({
+            imageWidth: crop.source.width,
+            imageHeight: crop.source.height,
+            viewportSize: crop.viewportSize,
+            zoom: crop.zoom,
+            offsetX: crop.offsetX,
+            offsetY: crop.offsetY,
+        });
+    }
+
+    function clampCropAndRender() {
+        if (!crop) return;
+        const layout = currentCropLayout();
+        crop.zoom = layout.zoom;
+        crop.offsetX = layout.offsetX;
+        crop.offsetY = layout.offsetY;
+        const imgEl = byId('hud_menu_crop_image');
+        if (imgEl) {
+            imgEl.style.width = `${layout.displayWidth}px`;
+            imgEl.style.height = `${layout.displayHeight}px`;
+            imgEl.style.left = `${(crop.viewportSize - layout.displayWidth) / 2 + layout.offsetX}px`;
+            imgEl.style.top = `${(crop.viewportSize - layout.displayHeight) / 2 + layout.offsetY}px`;
+        }
+        const slider = byId('hud_menu_crop_zoom');
+        if (slider) slider.value = String(Math.round(crop.zoom * 100) / 100);
+    }
+
+    function closeCropModal() {
+        if (!crop) return;
+        const active = crop;
+        crop = null;
+        try {
+            active.source.revoke();
+        } catch {
+            // Ignore revoke errors.
+        }
+        const imgEl = byId('hud_menu_crop_image');
+        if (imgEl) {
+            imgEl.removeAttribute('src');
+            imgEl.style.width = '';
+            imgEl.style.height = '';
+            imgEl.style.left = '';
+            imgEl.style.top = '';
+        }
+        const slider = byId('hud_menu_crop_zoom');
+        if (slider) slider.value = '1';
+        setHidden(byId('hud_menu_crop'), true);
+    }
+
+    async function openCropModal(file) {
+        if (!sheet) return;
+        let source;
+        try {
+            source = await openIconImage(file);
+        } catch (error) {
+            setSheetError(error instanceof Error ? error.message : 'Could not read the image.');
+            return;
+        }
+        if (!sheet) {
+            source.revoke();
+            return;
+        }
+        closeCropModal();
+
+        const shape = sheet.iconShape === 'circle' ? 'circle' : 'default';
+        crop = {
+            source,
+            shape,
+            viewportSize: 1,
+            zoom: 1,
+            offsetX: 0,
+            offsetY: 0,
+            pointers: new Map(),
+            panStart: null,
+            pinchStart: null,
+        };
+
+        const dialog = byId('hud_menu_crop');
+        setHidden(dialog, false);
+        dialog.classList.toggle('is-circle', shape === 'circle');
+        dialog.classList.toggle('is-default', shape !== 'circle');
+        const viewport = byId('hud_menu_crop_viewport');
+        const rect = viewport.getBoundingClientRect();
+        crop.viewportSize = Math.max(1, Math.round(rect.width || 240));
+
+        byId('hud_menu_crop_title').textContent = shape === 'circle' ? 'Crop circle avatar' : 'Crop icon';
+        byId('hud_menu_crop_hint').textContent = shape === 'circle'
+            ? 'Drag to move and pinch or slide to zoom. The circle shows how the avatar is framed.'
+            : 'Drag to move and pinch or slide to zoom. The frame shows how the icon is cropped.';
+        const imgEl = byId('hud_menu_crop_image');
+        imgEl.src = source.url;
+        const slider = byId('hud_menu_crop_zoom');
+        if (slider) {
+            slider.min = '1';
+            slider.max = String(ICON_CROP_MAX_ZOOM);
+            slider.value = '1';
+        }
+        clampCropAndRender();
+    }
+
+    function applyIconCrop() {
+        if (!crop) return;
+        const layout = currentCropLayout();
+        let prepared;
+        try {
+            prepared = renderCroppedIcon(crop.source.img, layout);
+        } catch (error) {
+            setSheetError(error instanceof Error ? error.message : 'Could not crop the image.');
+            return;
+        }
+        closeCropModal();
+        if (!sheet) return;
+        sheet.icon.pendingBase64 = prepared.base64;
+        sheet.icon.pendingDataUrl = prepared.dataUrl;
+        sheet.icon.iconPath = '';
+        sheet.icon.emoji = '';
+        const emojiInput = byId('hud_menu_tr_emoji');
+        if (emojiInput) emojiInput.value = '';
+        setSheetError('');
+        updateIconPreview();
+    }
+
+    function onCropPointerDown(event) {
+        if (!crop) return;
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        event.preventDefault();
+        crop.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        const viewport = byId('hud_menu_crop_viewport');
+        try {
+            viewport.setPointerCapture(event.pointerId);
+        } catch {
+            // Pointer capture is optional.
+        }
+        if (crop.pointers.size === 1) {
+            crop.panStart = { x: event.clientX, y: event.clientY, offsetX: crop.offsetX, offsetY: crop.offsetY };
+            crop.pinchStart = null;
+        } else if (crop.pointers.size === 2) {
+            crop.pinchStart = { distance: cropPointerDistance(cropPointerList()), zoom: crop.zoom };
+            crop.panStart = null;
+        }
+    }
+
+    function onCropPointerMove(event) {
+        if (!crop || !crop.pointers.has(event.pointerId)) return;
+        event.preventDefault();
+        crop.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (crop.pointers.size === 1 && crop.panStart) {
+            crop.offsetX = crop.panStart.offsetX + (event.clientX - crop.panStart.x);
+            crop.offsetY = crop.panStart.offsetY + (event.clientY - crop.panStart.y);
+            clampCropAndRender();
+        } else if (crop.pointers.size >= 2 && crop.pinchStart) {
+            const distance = cropPointerDistance(cropPointerList());
+            if (crop.pinchStart.distance > 0 && distance > 0) {
+                crop.zoom = clamp(crop.pinchStart.zoom * (distance / crop.pinchStart.distance), 1, ICON_CROP_MAX_ZOOM);
+                clampCropAndRender();
+            }
+        }
+    }
+
+    function onCropPointerUp(event) {
+        if (!crop) return;
+        if (crop.pointers.has(event.pointerId)) crop.pointers.delete(event.pointerId);
+        const viewport = byId('hud_menu_crop_viewport');
+        try {
+            if (viewport?.hasPointerCapture?.(event.pointerId)) viewport.releasePointerCapture(event.pointerId);
+        } catch {
+            // Pointer capture is optional.
+        }
+        if (crop.pointers.size === 0) {
+            crop.panStart = null;
+            crop.pinchStart = null;
+        } else if (crop.pointers.size === 1) {
+            const [remaining] = cropPointerList();
+            crop.panStart = { x: remaining.x, y: remaining.y, offsetX: crop.offsetX, offsetY: crop.offsetY };
+            crop.pinchStart = null;
+        }
+    }
+
+    function onCropWheel(event) {
+        if (!crop) return;
+        event.preventDefault();
+        const step = event.deltaY < 0 ? 0.1 : -0.1;
+        crop.zoom = clamp(crop.zoom + step, 1, ICON_CROP_MAX_ZOOM);
+        clampCropAndRender();
     }
 
     function setSheetError(message) {
@@ -1870,6 +2082,53 @@ export function createHudUI(root, options = {}) {
         updateGroupSubjectVisibility(row);
     }
 
+    function groupItemTypeLabel(type) {
+        return type === 'bar' ? 'Progress bar' : type === 'text' ? 'Text' : '';
+    }
+
+    function updateGroupItemSummary(row) {
+        const summary = row?.querySelector('.hud-menu-group-summary');
+        if (!summary) return;
+        const type = row.dataset.type === 'text' || row.dataset.type === 'bar' ? row.dataset.type : '';
+        if (!type) {
+            summary.textContent = '';
+            return;
+        }
+        const name = (row.querySelector('.hud-menu-group-name')?.value ?? row._groupNameDraft ?? '').trim() || 'Unnamed';
+        let detail = groupItemTypeLabel(type);
+        if (type === 'text') {
+            const count = row.querySelectorAll('.hud-menu-group-fields .hud-menu-meter-edit').length;
+            detail += ` · ${count} field${count === 1 ? '' : 's'}`;
+        } else {
+            const count = row.querySelectorAll('.hud-menu-group-bars .hud-menu-meter-edit').length;
+            const sourceByValue = { single: 'Single', fixed: 'Fixed names', dynamic: 'From story' };
+            const source = sourceByValue[groupSubjectSourceOf(row)] ?? 'Single';
+            detail += ` · ${count} bar${count === 1 ? '' : 's'} · ${source}`;
+        }
+        summary.textContent = `${name} · ${detail}`;
+    }
+
+    function applyGroupItemCollapsed(row) {
+        if (!row) return;
+        const hasBody = Boolean(row.dataset.type && row.querySelector('.hud-menu-group-body'));
+        const collapsed = Boolean(row._collapsed) && hasBody;
+        row.classList.toggle('is-collapsed', collapsed);
+        const button = row.querySelector('.hud-menu-group-collapse');
+        if (button) {
+            button.classList.toggle('hud-menu-hidden', !hasBody);
+            button.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+            const label = collapsed ? 'Expand item' : 'Collapse item';
+            button.setAttribute('aria-label', label);
+            button.title = label;
+            const icon = button.querySelector('i');
+            if (icon) {
+                icon.classList.toggle('fa-chevron-up', !collapsed);
+                icon.classList.toggle('fa-chevron-down', collapsed);
+            }
+        }
+        if (collapsed) updateGroupItemSummary(row);
+    }
+
     function makeGroupNameField(row, type) {
         const field = make('div', 'hud-menu-field');
         const label = document.createElement('label');
@@ -1893,7 +2152,10 @@ export function createHudUI(root, options = {}) {
     function renderGroupItemBody(row, type, data = {}) {
         row.querySelector('.hud-menu-group-body')?.remove();
         row.dataset.type = type === 'text' || type === 'bar' ? type : '';
-        if (type !== 'text' && type !== 'bar') return;
+        if (type !== 'text' && type !== 'bar') {
+            applyGroupItemCollapsed(row);
+            return;
+        }
         if (typeof data.label === 'string') row._groupNameDraft = data.label;
 
         const body = make('div', 'hud-menu-group-body');
@@ -2008,6 +2270,7 @@ export function createHudUI(root, options = {}) {
 
         row.append(body);
         if (type === 'bar') setRowSubjectSource(row, initialSource);
+        applyGroupItemCollapsed(row);
     }
 
     function createGroupItemRow(child = {}) {
@@ -2038,8 +2301,21 @@ export function createHudUI(root, options = {}) {
             const draft = row.querySelector('.hud-menu-group-name')?.value;
             if (draft !== undefined) row._groupNameDraft = draft;
             setSheetError('');
+            row._collapsed = false;
             renderGroupItemBody(row, select.value, { label: row._groupNameDraft });
             updateGroupRemoveButtons();
+        });
+
+        const collapse = make('button', 'hud-menu-icon-btn hud-menu-group-collapse interactable hud-menu-hidden');
+        collapse.type = 'button';
+        collapse.title = 'Collapse item';
+        collapse.setAttribute('aria-label', 'Collapse item');
+        collapse.setAttribute('aria-expanded', 'true');
+        collapse.append(makeIcon('fa-solid fa-chevron-up'));
+        collapse.addEventListener('click', () => {
+            if (!row.querySelector('.hud-menu-group-body')) return;
+            row._collapsed = !row._collapsed;
+            applyGroupItemCollapsed(row);
         });
 
         const remove = make('button', 'hud-menu-icon-btn hud-menu-group-remove interactable');
@@ -2054,10 +2330,11 @@ export function createHudUI(root, options = {}) {
             updateGroupRemoveButtons();
             setSheetError('');
         });
-        head.append(select, remove);
-        row.append(head);
+        head.append(select, collapse, remove);
+        row.append(head, make('div', 'hud-menu-group-summary'));
 
         if (select.value) renderGroupItemBody(row, select.value, child);
+        else applyGroupItemCollapsed(row);
         return row;
     }
 
@@ -2190,6 +2467,7 @@ export function createHudUI(root, options = {}) {
                 pendingBase64: '',
                 pendingDataUrl: '',
             },
+            iconShape: tracker?.iconShape === 'circle' ? 'circle' : 'default',
         };
 
         byId('hud_menu_tracker_sheet_title').textContent = tracker ? 'Edit Tracker' : 'New Tracker';
@@ -2199,6 +2477,8 @@ export function createHudUI(root, options = {}) {
         byId('hud_menu_tr_key').value = tracker?.key ?? '';
         byId('hud_menu_tr_key').placeholder = 'auto';
         byId('hud_menu_tr_file').value = '';
+        byId('hud_menu_tr_hscroll').checked = tracker?.hScroll === true;
+        setSelectedSeg('hud_menu_tr_icon_shape', sheet.iconShape);
 
         const trackerBars = tracker?.type === 'bar' ? barsOf(tracker) : [];
         renderBarRows(trackerBars);
@@ -2228,6 +2508,7 @@ export function createHudUI(root, options = {}) {
     }
 
     function closeTrackerSheet() {
+        closeCropModal();
         sheet = null;
         setHidden(byId('hud_menu_sheet_backdrop'), true);
         setHidden(byId('hud_menu_tracker_sheet'), true);
@@ -2440,6 +2721,8 @@ export function createHudUI(root, options = {}) {
             children: childrenData,
             emoji,
             iconPath,
+            iconShape: currentSheet.iconShape === 'circle' ? 'circle' : 'default',
+            hScroll: Boolean(byId('hud_menu_tr_hscroll').checked),
         };
 
         const existing = currentSheet.trackerId ? findTracker(settings, currentSheet.trackerId) : null;
@@ -2693,6 +2976,14 @@ export function createHudUI(root, options = {}) {
             if (!button || !sheet) return;
             setSelectedSeg('hud_menu_tr_subject_source', button.dataset.value);
             updateSheetVisibility();
+        });
+        on('hud_menu_tr_icon_shape', 'click', (event) => {
+            const button = event.target.closest('.hud-menu-seg-btn');
+            if (!button || !sheet) return;
+            const shape = button.dataset.value === 'circle' ? 'circle' : 'default';
+            setSelectedSeg('hud_menu_tr_icon_shape', shape);
+            sheet.iconShape = shape;
+            updateIconPreview();
         });
         on('hud_menu_tr_add_field', 'click', () => {
             if (!sheet) return;
@@ -2960,25 +3251,40 @@ export function createHudUI(root, options = {}) {
             updateIconPreview();
         });
 
-        on('hud_menu_tr_file', 'change', async (event) => {
-            const file = event.target.files?.[0];
+        on('hud_menu_tr_file', 'change', (event) => {
+            const input = event.target;
+            const file = input.files?.[0];
+            input.value = '';
             if (!file || !sheet) return;
-            try {
-                const prepared = await prepareIconFile(file);
-                if (!sheet) return;
-                sheet.icon.pendingBase64 = prepared.base64;
-                sheet.icon.pendingDataUrl = prepared.dataUrl;
-                sheet.icon.iconPath = '';
-                sheet.icon.emoji = '';
-                byId('hud_menu_tr_emoji').value = '';
-                setSheetError('');
-                updateIconPreview();
-            } catch (error) {
+            openCropModal(file).catch((error) => {
                 setSheetError(error instanceof Error ? error.message : 'Could not read the image.');
-            } finally {
-                byId('hud_menu_tr_file').value = '';
-            }
+            });
         });
+
+        // Icon crop dialog
+        on('hud_menu_crop_apply', 'click', applyIconCrop);
+        on('hud_menu_crop_cancel', 'click', closeCropModal);
+        on('hud_menu_crop_close', 'click', closeCropModal);
+        on('hud_menu_crop_zoom', 'input', (event) => {
+            if (!crop) return;
+            crop.zoom = clamp(Number(event.target.value) || 1, 1, ICON_CROP_MAX_ZOOM);
+            clampCropAndRender();
+        });
+        const cropViewport = byId('hud_menu_crop_viewport');
+        if (cropViewport) {
+            cropViewport.addEventListener('pointerdown', onCropPointerDown);
+            cropViewport.addEventListener('pointermove', onCropPointerMove);
+            cropViewport.addEventListener('pointerup', onCropPointerUp);
+            cropViewport.addEventListener('pointercancel', onCropPointerUp);
+            cropViewport.addEventListener('wheel', onCropWheel, { passive: false });
+            cleanupFns.push(() => {
+                cropViewport.removeEventListener('pointerdown', onCropPointerDown);
+                cropViewport.removeEventListener('pointermove', onCropPointerMove);
+                cropViewport.removeEventListener('pointerup', onCropPointerUp);
+                cropViewport.removeEventListener('pointercancel', onCropPointerUp);
+                cropViewport.removeEventListener('wheel', onCropWheel);
+            });
+        }
 
         // Confirm dialog
         on('hud_menu_confirm_cancel', 'click', () => settleConfirm(false));
@@ -2989,6 +3295,11 @@ export function createHudUI(root, options = {}) {
 
         const onKeyDown = (event) => {
             if (event.key !== 'Escape' || !isOpen()) return;
+            if (!byId('hud_menu_crop').classList.contains('hud-menu-hidden')) {
+                closeCropModal();
+                event.preventDefault();
+                return;
+            }
             if (!byId('hud_menu_confirm').classList.contains('hud-menu-hidden')) {
                 settleConfirm(false);
                 event.preventDefault();
@@ -3032,6 +3343,14 @@ export function createHudUI(root, options = {}) {
 
         const onResize = () => {
             applyFabPosition();
+            if (crop) {
+                const viewport = byId('hud_menu_crop_viewport');
+                const width = viewport?.getBoundingClientRect().width;
+                if (width) {
+                    crop.viewportSize = Math.max(1, Math.round(width));
+                    clampCropAndRender();
+                }
+            }
             // Pixel layouts scale horizontally to the new container width.
             if (isOpen() && view === 'main' && !layoutDrag) renderCards();
         };
@@ -3082,6 +3401,7 @@ export function createHudUI(root, options = {}) {
         settleConfirm(false);
         closeTrackerSheet();
         closeCharacterPicker();
+        crop = null;
     }
 
     return {

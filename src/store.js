@@ -452,6 +452,8 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
         children: type === 'group' ? normalizeGroupChildren(raw.children) : [],
         emoji: typeof raw.emoji === 'string' ? raw.emoji.slice(0, MAX_EMOJI_LENGTH) : '',
         iconPath: typeof raw.iconPath === 'string' ? raw.iconPath : '',
+        iconShape: raw.iconShape === 'circle' ? 'circle' : 'default',
+        hScroll: raw.hScroll === true,
         enabled: raw.enabled !== false,
     };
 }

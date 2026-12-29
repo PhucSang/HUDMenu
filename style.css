@@ -322,12 +322,13 @@
     background: var(--hud-surface);
 }
 
-/* Card body scrolls on both axes when its content is larger than the card. */
+/* Card body scrolls vertically; horizontal scrolling is an opt-in tracker setting. */
 #hud_menu_root .hud-menu-card-value {
     flex: 1 1 auto;
     min-width: 0;
     min-height: 0;
-    overflow: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
     scrollbar-width: thin;
@@ -442,6 +443,25 @@
     display: block;
 }
 
+/* Round avatar framing for trackers that use the Circle icon style. */
+#hud_menu_root .hud-menu-card-icon.hud-menu-icon-circle,
+#hud_menu_root .hud-menu-row-icon.hud-menu-icon-circle,
+#hud_menu_root .hud-menu-icon-preview.hud-menu-icon-circle {
+    border-radius: 50%;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+}
+
+#hud_menu_root .hud-menu-card-icon.hud-menu-icon-circle img,
+#hud_menu_root .hud-menu-row-icon.hud-menu-icon-circle img,
+#hud_menu_root .hud-menu-card-icon.hud-menu-icon-circle .hud-menu-icon-img,
+#hud_menu_root .hud-menu-row-icon.hud-menu-icon-circle .hud-menu-icon-img,
+#hud_menu_root .hud-menu-icon-preview.hud-menu-icon-circle img,
+#hud_menu_root .hud-menu-icon-preview.hud-menu-icon-circle .hud-menu-icon-img {
+    border-radius: 50%;
+    object-fit: cover;
+}
+
 #hud_menu_root .hud-menu-card-icon .fa-solid {
     font-size: 17px;
     color: var(--hud-accent);
@@ -470,11 +490,12 @@
 
 #hud_menu_root .hud-menu-bar-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
     gap: 10px;
     margin-bottom: 7px;
-    min-width: max-content;
+    min-width: 0;
 }
 
 #hud_menu_root .hud-menu-bar-row .hud-menu-number {
@@ -503,13 +524,13 @@
 
 /* ---------- Subject cards ---------- */
 
-/* Bars keep their natural width so narrow cards scroll horizontally instead of squeezing. */
+/* Bars fill the card by default; horizontal scrolling is restored by .hud-menu-hscroll. */
 #hud_menu_root .hud-menu-subject-bars {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    width: max-content;
-    min-width: 100%;
+    width: auto;
+    min-width: 0;
 }
 
 #hud_menu_root .hud-menu-meter {
@@ -530,7 +551,8 @@
 
 #hud_menu_root .hud-menu-meter-label {
     min-width: 0;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
     opacity: 0.78;
 }
 
@@ -571,8 +593,9 @@
 #hud_menu_root .hud-menu-text {
     font-size: 16px;
     line-height: 1.4;
-    /* Keep lines as written so the card body scrolls horizontally instead of squeezing text. */
-    white-space: pre;
+    /* Lines wrap to the card width by default; .hud-menu-hscroll keeps them as written. */
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 #hud_menu_root .hud-menu-text-fields {
@@ -622,19 +645,22 @@
 
 #hud_menu_root .hud-menu-text-field-label-text {
     min-width: 0;
-    white-space: pre;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 #hud_menu_root .hud-menu-text-field-value {
     font-size: 15px;
     line-height: 1.35;
-    white-space: pre;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 #hud_menu_root .hud-menu-prose {
     font-size: 14px;
     line-height: 1.5;
-    white-space: pre;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     padding-left: 10px;
     border-left: 2px solid var(--hud-accent);
     opacity: 0.95;
@@ -1364,6 +1390,13 @@
     gap: 6px;
 }
 
+#hud_menu_root .hud-menu-icon-shape {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 2px;
+}
+
 #hud_menu_root .hud-menu-icon-controls #hud_menu_tr_emoji {
     width: 84px;
     flex: none;
@@ -1621,6 +1654,110 @@
     font-weight: 600;
 }
 
+/* ---------- Icon crop dialog ---------- */
+
+#hud_menu_root .hud-menu-crop-box {
+    width: 100%;
+    max-width: 360px;
+    max-height: 92vh;
+    max-height: 92dvh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    border-radius: 16px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-bg);
+    color: var(--hud-text);
+    box-shadow: 0 16px 44px rgba(0, 0, 0, 0.5);
+}
+
+#hud_menu_root .hud-menu-crop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+#hud_menu_root .hud-menu-crop-head h3 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+}
+
+#hud_menu_root .hud-menu-crop-stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 0;
+}
+
+#hud_menu_root .hud-menu-crop-viewport {
+    position: relative;
+    width: min(68vw, 260px);
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
+    border-radius: 12px;
+    background: rgba(0, 0, 0, 0.6);
+    touch-action: none;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#hud_menu_root .hud-menu-crop-viewport:active {
+    cursor: grabbing;
+}
+
+#hud_menu_root .hud-menu-crop-image {
+    position: absolute;
+    display: block;
+    max-width: none;
+    max-height: none;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-drag: none;
+    will-change: left, top, width, height;
+}
+
+#hud_menu_root .hud-menu-crop-mask {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border: 2px solid rgba(255, 255, 255, 0.85);
+    border-radius: 14%;
+    box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.55);
+    box-sizing: border-box;
+}
+
+#hud_menu_root .hud-menu-crop.is-circle .hud-menu-crop-mask {
+    border-radius: 50%;
+}
+
+#hud_menu_root .hud-menu-crop-zoom {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+#hud_menu_root .hud-menu-crop-zoom input[type='range'] {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    margin: 0;
+    accent-color: var(--hud-accent);
+}
+
+#hud_menu_root .hud-menu-crop-box .hud-menu-hint {
+    font-size: 12px;
+    line-height: 1.38;
+    opacity: 0.7;
+}
+
 #hud_menu_root .hud-menu-confirm-box p {
     margin: 0;
     font-size: 14px;
@@ -1635,8 +1772,8 @@
     display: flex;
     flex-direction: column;
     gap: 9px;
-    width: max-content;
-    min-width: 100%;
+    width: auto;
+    min-width: 0;
 }
 
 #hud_menu_root .hud-menu-group-list .hud-menu-group-item {
@@ -1660,7 +1797,8 @@
     letter-spacing: 0.03em;
     text-transform: uppercase;
     opacity: 0.62;
-    white-space: pre;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 #hud_menu_root .hud-menu-group-item .hud-menu-subject-bars {
@@ -1671,8 +1809,8 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    width: max-content;
-    min-width: 100%;
+    width: auto;
+    min-width: 0;
 }
 
 #hud_menu_root .hud-menu-group-subject-block {
@@ -1686,7 +1824,40 @@
     font-size: 12px;
     font-weight: 600;
     opacity: 0.85;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* Opt-in horizontal scrolling (per tracker): keep text lines and bars at full width. */
+#hud_menu_root .hud-menu-hscroll .hud-menu-card-value {
+    overflow-x: auto;
+}
+
+#hud_menu_root .hud-menu-hscroll .hud-menu-text,
+#hud_menu_root .hud-menu-hscroll .hud-menu-prose,
+#hud_menu_root .hud-menu-hscroll .hud-menu-text-field-label-text,
+#hud_menu_root .hud-menu-hscroll .hud-menu-text-field-value,
+#hud_menu_root .hud-menu-hscroll .hud-menu-group-item-title,
+#hud_menu_root .hud-menu-hscroll .hud-menu-group-subject-name {
     white-space: pre;
+    overflow-wrap: normal;
+}
+
+#hud_menu_root .hud-menu-hscroll .hud-menu-meter-label {
+    white-space: nowrap;
+    overflow-wrap: normal;
+}
+
+#hud_menu_root .hud-menu-hscroll .hud-menu-bar-row {
+    flex-wrap: nowrap;
+    min-width: max-content;
+}
+
+#hud_menu_root .hud-menu-hscroll .hud-menu-subject-bars,
+#hud_menu_root .hud-menu-hscroll .hud-menu-group-list,
+#hud_menu_root .hud-menu-hscroll .hud-menu-group-subjects {
+    width: max-content;
+    min-width: 100%;
 }
 
 /* ---------- Group item editor ---------- */
@@ -1740,6 +1911,34 @@
 
 #hud_menu_root .hud-menu-group-remove {
     color: var(--hud-danger);
+}
+
+#hud_menu_root .hud-menu-group-collapse {
+    color: inherit;
+    opacity: 0.8;
+}
+
+#hud_menu_root .hud-menu-group-summary {
+    display: none;
+    min-width: 0;
+    font-size: 12.5px;
+    line-height: 1.35;
+    opacity: 0.72;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#hud_menu_root .hud-menu-group-items .hud-menu-group-item.is-collapsed {
+    gap: 4px;
+}
+
+#hud_menu_root .hud-menu-group-items .hud-menu-group-item.is-collapsed .hud-menu-group-summary {
+    display: block;
+}
+
+#hud_menu_root .hud-menu-group-items .hud-menu-group-item.is-collapsed .hud-menu-group-body {
+    display: none;
 }
 
 #hud_menu_root .hud-menu-group-body {

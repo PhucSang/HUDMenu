@@ -48,9 +48,12 @@ A **tab** has a name and an optional emoji. A **tracker** has:
 | Name | Also used to suggest the JSON key (editable under *Advanced*) |
 | Prompt | What to track, how values change, and how long/format text should be; `{{char}}` and `{{user}}` macros work |
 | Data type | `Text` (one value, or a group of labelled fields in one card), `Progress bar` (one or more bars with label, min, max and color) or `Group` (a bundle of Text and Progress bar items sharing one card and prompt) |
-| Icon | Emoji, or an uploaded image — resized to ≤128 px and stored as a file in your SillyTavern user files (each field of a Text group, and each Text item field inside a Group, can also have its own icon) |
+| Icon | Emoji, or an uploaded image. Uploading opens a crop box (square with rounded corners for the **Default** avatar style, or a circle for the **Circle** style) and stores the cropped 128×128 PNG in your SillyTavern user files (each field of a Text group, and each Text item field inside a Group, can also have its own icon) |
+| Horizontal scrollbar | Off by default — text wraps and bars fit inside the card. Tick **Horizontal scrollbar** to keep text lines and bars at their full width and scroll the card sideways |
 
 Enable switches decide which trackers are actually sent to the AI; disabled ones stay configured but are excluded from the prompt and hidden from the HUD.
+
+The tracker editor's **Icon** section also has an **Avatar style** switch: **Default** uses the rounded-square icon frame, while **Circle** frames the tracker icon as a round avatar in cards and lists. The crop box follows whichever style is selected when you upload an image.
 
 ### Text trackers (single value or a group of fields)
 
@@ -109,6 +112,7 @@ Configure it in the tracker editor:
   - **Text**: item name, plus its own **Fields** list (one field = plain text, two or more fields = labelled rows with their own icons).
   - **Progress bar**: item name, plus its own **Bars** and **Subjects** settings (Single, Fixed names or From story).
 - Items keep their order, can be removed with the trash button, and a group can hold up to 20 items.
+- Each item with a chosen data type has a small arrow button in its header to collapse its settings. A collapsed item shows a one-line summary (name, type and counts) instead of the full form; the arrow expands it again without losing anything already entered, so you can keep several items of different types compact while editing the rest.
 
 The group is stored under its own JSON key as an object keyed by the item keys. Text items are strings (or objects of fields when they have two or more fields); Progress bar items are numbers (one bar), objects of bar keys (several bars) or objects keyed by subject names when the item uses subjects. For example:
 
@@ -129,7 +133,7 @@ Cards are placed freely on a pixel canvas. Tap **Customize layout** above the ca
 - Drag a card to move it anywhere; it follows your finger continuously instead of snapping to cells.
 - Drag the striped corner grip to resize a card freely in both width and height — as large or small as you want.
 - Cards can't overlap — dropping onto another card snaps back.
-- Every card body scrolls on both axes, so a fixed-size card keeps its size and shows vertical/horizontal scrollbars when its content is larger instead of cutting it off.
+- Every card body scrolls vertically when its content is larger than the card. Horizontal scrolling is off by default so text wraps and bars fit the card; tick **Horizontal scrollbar** in a tracker's editor to let that tracker's card scroll sideways at full content width.
 - **Reset** returns the tab to the default layout, **Done** (or `Esc`) leaves layout mode.
 
 The layout is saved per tab in your settings, so each tab can have its own arrangement. New trackers start full-width (subject cards half-width) at sensible heights and can be moved or resized afterwards; disabled or deleted trackers don't affect the saved layout. Layouts from the older 6-column grid are converted automatically, and horizontal positions scale to different screen widths or phone rotation.
@@ -152,7 +156,7 @@ Each turn, SillyTavern inserts an invisible instruction asking the AI to append 
 ### Notes and limitations
 
 - The hidden block is still plain text in the message: it is visible in the **message edit box**, and inside the chat's `.jsonl` file on disk.
-- Uploaded icons (tracker icons and field icons, including icons on Text items inside a Group) are saved via SillyTavern's file API into your own user files (`/user/files/...`); they are deleted again when you replace or remove the icon, delete the field/tracker/profile that used it, or clean the extension's data (copied profiles share the same icon files, so a file is only removed once no profile references it). Nothing is sent anywhere else, and no API keys are used.
+- Uploaded icons (tracker icons and field icons, including icons on Text items inside a Group) are saved via SillyTavern's file API into your own user files (`/user/files/...`); tracker icons are cropped to a 128×128 square before upload (field icons are only downscaled to ≤128 px). They are deleted again when you replace or remove the icon, delete the field/tracker/profile that used it, or clean the extension's data (copied profiles share the same icon files, so a file is only removed once no profile references it). Nothing is sent anywhere else, and no API keys are used.
 - All tracker/tab configuration lives in SillyTavern's own settings store (`extensionSettings.hud_menu`) and is saved with your normal settings.
 - Disabling the extension removes the button, the prompt and the UI. The display hook itself can only be dropped by reloading the page (SillyTavern reloads when extensions are toggled).
 

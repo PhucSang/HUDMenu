@@ -201,6 +201,13 @@
                 </div>
             </div>
             <div class="hud-menu-field">
+                <label class="hud-menu-check">
+                    <input id="hud_menu_tr_hscroll" type="checkbox">
+                    <span>Horizontal scrollbar</span>
+                </label>
+                <div class="hud-menu-hint">Off by default: text wraps and bars fit inside the card. Turn on to keep lines and bars at full width with sideways scrolling.</div>
+            </div>
+            <div class="hud-menu-field">
                 <div class="hud-menu-label">Icon (optional)</div>
                 <div class="hud-menu-icon-row">
                     <div id="hud_menu_tr_icon_preview" class="hud-menu-icon-preview"></div>
@@ -213,7 +220,14 @@
                     </div>
                 </div>
                 <input id="hud_menu_tr_file" class="hud-menu-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif">
-                <div class="hud-menu-hint">Uploaded images are resized to 128px and stored as a file.</div>
+                <div class="hud-menu-icon-shape">
+                    <div class="hud-menu-label">Avatar style</div>
+                    <div id="hud_menu_tr_icon_shape" class="hud-menu-seg" role="group" aria-label="Avatar style">
+                        <button type="button" class="hud-menu-seg-btn interactable" data-value="default">Default</button>
+                        <button type="button" class="hud-menu-seg-btn interactable" data-value="circle">Circle</button>
+                    </div>
+                </div>
+                <div class="hud-menu-hint">Choose how the tracker icon is framed on the HUD. Uploaded images open a crop box shaped like the selected style, then are stored as a 128px PNG file.</div>
             </div>
             <details class="hud-menu-advanced">
                 <summary>Advanced</summary>
@@ -248,6 +262,32 @@
         </div>
         <div class="hud-menu-sheet-foot">
             <button id="hud_menu_character_done" class="hud-menu-btn hud-menu-btn-primary interactable" type="button">Done</button>
+        </div>
+    </div>
+
+    <div id="hud_menu_crop" class="hud-menu-confirm hud-menu-crop hud-menu-hidden" role="dialog" aria-modal="true" aria-label="Crop icon">
+        <div class="hud-menu-crop-box">
+            <div class="hud-menu-crop-head">
+                <h3 id="hud_menu_crop_title">Crop icon</h3>
+                <button id="hud_menu_crop_close" class="hud-menu-icon-btn interactable" type="button" aria-label="Close" title="Close">
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div class="hud-menu-crop-stage">
+                <div id="hud_menu_crop_viewport" class="hud-menu-crop-viewport">
+                    <img id="hud_menu_crop_image" class="hud-menu-crop-image" alt="" draggable="false">
+                    <div class="hud-menu-crop-mask" aria-hidden="true"></div>
+                </div>
+            </div>
+            <label class="hud-menu-crop-zoom" for="hud_menu_crop_zoom">
+                <span>Zoom</span>
+                <input id="hud_menu_crop_zoom" type="range" min="1" max="3" step="0.01" value="1">
+            </label>
+            <div id="hud_menu_crop_hint" class="hud-menu-hint">Drag to move and pinch or slide to zoom.</div>
+            <div class="hud-menu-row">
+                <button id="hud_menu_crop_cancel" class="hud-menu-btn interactable" type="button">Cancel</button>
+                <button id="hud_menu_crop_apply" class="hud-menu-btn hud-menu-btn-primary interactable" type="button">Use image</button>
+            </div>
         </div>
     </div>
 
