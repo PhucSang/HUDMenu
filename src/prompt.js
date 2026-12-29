@@ -52,6 +52,7 @@ function describeKind(tracker) {
         const count = listFieldsOf(tracker).length;
         return `list, ${count} field${count === 1 ? '' : 's'}`;
     }
+    if (tracker.type === 'value') return 'value';
     if (tracker.type === 'bar') return 'progress bar';
     const count = fieldsOf(tracker).length;
     return count > 1 ? `text group, ${count} fields` : 'text';
@@ -92,6 +93,7 @@ function skeletonValue(tracker) {
         for (const field of listFieldsOf(tracker)) sample[field.key] = '';
         return [sample];
     }
+    if (tracker.type === 'value') return 0;
     if (tracker.type !== 'bar') {
         const fields = fieldsOf(tracker);
         if (fields.length <= 1) return '';
@@ -142,6 +144,12 @@ function describeTextFields(tracker) {
         .map(field => `"${field.key}" (${oneLine(field.label) || field.key})`)
         .join(', ');
     return [`  - Fields of "${tracker.key}": ${list}. Output an object of strings using these field keys.`];
+}
+
+function describeValue(tracker) {
+    return [
+        `  - Value of "${tracker.key}": output only a plain JSON number (integer or decimal, e.g. 12 or 12.5). Do not include a unit, currency symbol, commas, quotes or any text; the HUD adds any display unit itself.`,
+    ];
 }
 
 function describeList(tracker) {
@@ -273,6 +281,9 @@ function currentListValue(tracker, value) {
 
 function currentValueOf(tracker, value) {
     if (tracker.type === 'list') return currentListValue(tracker, value);
+    if (tracker.type === 'value') {
+        return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+    }
     if (tracker.type === 'group') {
         const childValues = value?.children && typeof value.children === 'object' ? value.children : {};
         const map = {};
@@ -342,6 +353,7 @@ export function buildHudPrompt(trackers, values) {
     lines.push('- Progress-bar keys with subjects: an object whose keys are subject names; each subject value is an object of plain JSON numbers using the bar keys listed for that tracker.');
     lines.push('- Group keys: an object using the item keys listed for that group; each item value is a string, number or object as described for that item.');
     lines.push('- List keys: a JSON array of objects using the field keys listed below; the first field is the entry title and the rest are details. Output [] when there are no entries.');
+    lines.push('- Value keys: a plain JSON number only (integer or decimal, e.g. 12 or 12.5). Do not include units, currency symbols, commas, quotes or any text.');
     lines.push('- Keep the JSON valid: double quotes, no comments, no trailing commas.');
     lines.push('- Start each block from the Current values below. Carry them forward: keep every value that the latest events do not change, and never reset or reroll a value unless the story requires it.');
     lines.push('- When a tracker\'s instructions involve a calculation (e.g. adding or subtracting when another value reaches a threshold), calculate it from the Current values.');
@@ -362,6 +374,7 @@ export function buildHudPrompt(trackers, values) {
         lines.push(`- "${tracker.key}" | ${label} (${describeKind(tracker)}): ${prompt}`);
         if (tracker.type === 'group') lines.push(...describeGroup(tracker));
         else if (tracker.type === 'list') lines.push(...describeList(tracker));
+        else if (tracker.type === 'value') lines.push(...describeValue(tracker));
         else if (tracker.type === 'bar') lines.push(...describeBars(tracker));
         else lines.push(...describeTextFields(tracker));
     }

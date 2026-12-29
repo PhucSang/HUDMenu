@@ -571,6 +571,37 @@
     letter-spacing: 0.01em;
 }
 
+/* Value tracker: a single number with an optional unit suffix and change badge. */
+#hud_menu_root .hud-menu-value-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-value-number {
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: 0.01em;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+#hud_menu_root .hud-menu-value-unit {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.2;
+    opacity: 0.72;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#hud_menu_root .hud-menu-value-row .hud-menu-delta {
+    font-size: 14px;
+}
+
 #hud_menu_root .hud-menu-bar-row {
     display: flex;
     flex-wrap: wrap;
@@ -2232,6 +2263,16 @@
 #hud_menu_root .hud-menu-hscroll .hud-menu-list-entries {
     width: max-content;
     min-width: 100%;
+}
+
+#hud_menu_root .hud-menu-hscroll .hud-menu-value-row {
+    flex-wrap: nowrap;
+    min-width: max-content;
+}
+
+#hud_menu_root .hud-menu-hscroll .hud-menu-value-unit {
+    white-space: pre;
+    overflow-wrap: normal;
 }
 
 /* ---------- Group item editor ---------- */

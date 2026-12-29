@@ -63,6 +63,7 @@ export function defaultSize(tracker, width = REFERENCE_LAYOUT_WIDTH) {
         const rows = Math.max(3, Math.min(6, Math.ceil(fields / 2) + 2));
         return { w: full, h: rowsToPx(rows) };
     }
+    if (tracker?.type === 'value') return { w: full, h: rowsToPx(2) };
     if (tracker?.type === 'bar') {
         const bars = Math.max(1, Number(tracker.barCount) || 1);
         const rows = 2 + Math.ceil(Math.max(0, bars - 3) / 2);

@@ -62,7 +62,9 @@ test('normalizeSettings repairs missing data and migrates legacy tracker types',
     assert.deepEqual(thought.bars, []);
 
     const money = settings.tabs[0].items[3];
-    assert.equal(money.type, 'text');
+    assert.equal(money.type, 'value');
+    assert.equal(money.unit, '$');
+    assert.deepEqual(money.fields, []);
     assert.deepEqual(money.bars, []);
 
     assert.equal(settings.tabs[1].name, 'Tab');

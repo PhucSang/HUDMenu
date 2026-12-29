@@ -27,6 +27,7 @@ import {
     MAX_PROMPT_LENGTH,
     MAX_SUBJECTS,
     MAX_TAB_NAME_LENGTH,
+    MAX_UNIT_LENGTH,
     METER_COLORS,
     MIN_DELTA_DEPTH,
     MODULE_NAME,
@@ -490,6 +491,16 @@ export function normalizeDeltaDepth(raw) {
 }
 
 /**
+ * Normalizes the display unit of a Value tracker (appended after the number on the HUD).
+ * @param {any} raw
+ * @returns {string}
+ */
+export function normalizeValueUnit(raw) {
+    if (typeof raw !== 'string') return '';
+    return raw.replace(/\s+/g, ' ').trim().slice(0, MAX_UNIT_LENGTH);
+}
+
+/**
  * Normalizes one tracker object and returns the clean shape.
  * @param {object} raw
  * @param {Set<string>} usedIds
@@ -504,12 +515,13 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
         ? raw.label.trim().slice(0, MAX_LABEL_LENGTH)
         : 'Tracker';
 
-    /** @type {'text' | 'bar' | 'group' | 'list'} */
+    /** @type {'text' | 'list' | 'bar' | 'group' | 'value'} */
     let type;
     if (raw.type === 'group') type = 'group';
     else if (raw.type === 'list') type = 'list';
+    else if (raw.type === 'value') type = 'value';
     else if (raw.type === 'bar' || raw.type === 'subject') type = 'bar';
-    else if (raw.type === 'number') type = raw.display === 'bar' ? 'bar' : 'text';
+    else if (raw.type === 'number') type = raw.display === 'bar' ? 'bar' : 'value';
     else type = 'text';
     if (!TRACKER_TYPES.includes(type)) type = 'text';
 
@@ -517,7 +529,7 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
     key = makeUniqueKey(key, usedKeys);
     usedKeys.add(key);
 
-    return {
+    const tracker = {
         id,
         key,
         label,
@@ -535,6 +547,11 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
         hScroll: raw.hScroll === true,
         enabled: raw.enabled !== false,
     };
+    if (type === 'value') {
+        tracker.unit = normalizeValueUnit(raw.unit);
+        if (raw.showDelta === true) tracker.showDelta = true;
+    }
+    return tracker;
 }
 
 function normalizeTabs(rawTabs) {

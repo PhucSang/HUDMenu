@@ -22,7 +22,7 @@ export const EXTENSION_PATH = 'third-party/HUDMenu';
 /** Template id passed to renderExtensionTemplateAsync(). */
 export const TEMPLATE_ID = 'templates/hud';
 
-export const TRACKER_TYPES = Object.freeze(['text', 'bar', 'group', 'list']);
+export const TRACKER_TYPES = Object.freeze(['text', 'list', 'bar', 'group', 'value']);
 
 /** How uploaded tracker icons are framed on the HUD. */
 export const ICON_SHAPES = Object.freeze(['default', 'circle']);
@@ -67,7 +67,7 @@ export const DEFAULT_BAR_MAX = 100;
 
 export const MAX_LABEL_LENGTH = 60;
 export const MAX_PROMPT_LENGTH = 8000;
-export const MAX_UNIT_LENGTH = 12;
+export const MAX_UNIT_LENGTH = 24;
 export const MAX_EMOJI_LENGTH = 16;
 export const MAX_TAB_NAME_LENGTH = 40;
 export const MAX_PROFILE_NAME_LENGTH = 60;

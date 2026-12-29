@@ -16,6 +16,7 @@ import {
     MAX_PROFILE_NAME_LENGTH,
     MAX_SUBJECTS,
     MAX_TAB_NAME_LENGTH,
+    MAX_UNIT_LENGTH,
     METER_COLORS,
     MIN_DELTA_DEPTH,
     MODULE_NAME,
@@ -76,6 +77,12 @@ function formatNumber(value) {
     if (!Number.isFinite(value)) return '—';
     const rounded = Math.round(value * 100) / 100;
     return rounded.toLocaleString('en-US', { maximumFractionDigits: 2 });
+}
+
+/** Formats a Value tracker number, keeping decimals instead of rounding to 2 places. */
+function formatValueNumber(value) {
+    if (!Number.isFinite(value)) return '—';
+    return value.toLocaleString('en-US', { maximumFractionDigits: 20 });
 }
 
 function barsOf(tracker) {
@@ -192,6 +199,10 @@ function trackerSummary(tracker) {
     if (tracker.type === 'list') {
         const count = listFieldsOf(tracker).length;
         return `List · ${tracker.key} · ${count} field${count === 1 ? '' : 's'}`;
+    }
+    if (tracker.type === 'value') {
+        const unit = typeof tracker.unit === 'string' ? tracker.unit.trim() : '';
+        return `Value · ${tracker.key}${unit ? ` · ${unit}` : ''}`;
     }
     const fields = fieldsOf(tracker).length;
     return fields > 1 ? `Text · ${tracker.key} · ${fields} fields` : `Text · ${tracker.key}`;
@@ -319,12 +330,13 @@ export function createHudUI(root, options = {}) {
 
     function makeDeltaBadge(delta) {
         if (typeof delta !== 'number' || !Number.isFinite(delta)) return null;
-        const rounded = Math.round(delta * 100) / 100;
+        const rounded = Math.round(delta * 1e6) / 1e6;
         if (!Number.isFinite(rounded) || rounded === 0) return null;
         const up = rounded > 0;
+        const amount = formatValueNumber(Math.abs(rounded));
         const badge = make('span', `hud-menu-delta ${up ? 'is-up' : 'is-down'}`);
-        badge.textContent = `${up ? '↑' : '↓'} ${up ? '+' : '-'}${formatNumber(Math.abs(rounded))}`;
-        badge.setAttribute('aria-label', `${up ? 'Increased' : 'Decreased'} by ${formatNumber(Math.abs(rounded))}`);
+        badge.textContent = `${up ? '↑' : '↓'} ${up ? '+' : '-'}${amount}`;
+        badge.setAttribute('aria-label', `${up ? 'Increased' : 'Decreased'} by ${amount}`);
         return badge;
     }
 
@@ -718,6 +730,42 @@ export function createHudUI(root, options = {}) {
         return card;
     }
 
+    function buildValueCard(tracker) {
+        const card = make('article', 'hud-menu-card');
+        card.dataset.trackerId = tracker.id;
+
+        const head = make('div', 'hud-menu-card-head');
+        const icon = make('div', 'hud-menu-card-icon');
+        appendIcon(icon, tracker, 'fa-solid fa-hashtag');
+        head.append(icon, make('div', 'hud-menu-card-label', tracker.label));
+        card.append(head);
+
+        const rawValue = snapshot.values?.[tracker.key];
+        const hasValue = typeof rawValue === 'number' && Number.isFinite(rawValue);
+        const unit = typeof tracker.unit === 'string' ? tracker.unit : '';
+        const warning = snapshot.warnings?.[tracker.key];
+        const { valueEl, scrollEl } = createCardValue();
+        const row = make('div', 'hud-menu-value-row');
+        row.append(make(
+            'div',
+            `hud-menu-value-number${hasValue ? '' : ' hud-menu-placeholder'}`,
+            hasValue ? formatValueNumber(rawValue) : '—',
+        ));
+        if (hasValue && unit) row.append(make('div', 'hud-menu-value-unit', unit));
+        if (tracker.showDelta === true) {
+            const badge = makeDeltaBadge(trackerDeltaOf(tracker)?.value);
+            if (badge) row.append(badge);
+        }
+        scrollEl.append(row);
+        card.append(valueEl);
+
+        if (warning && snapshot.lastReplyStatus !== 'no_reply') {
+            card.append(buildWarningElement(warning, hasValue));
+        }
+        appendResizeGrip(card);
+        return card;
+    }
+
     function applyTrackerBackground(card, background) {
         const mode = background?.mode;
         if (mode === 'card') {
@@ -1033,6 +1081,8 @@ export function createHudUI(root, options = {}) {
                     tracker,
                     fieldCount: listFieldsOf(tracker).length,
                 });
+            } else if (tracker.type === 'value') {
+                items.push({ id: tracker.id, kind: 'value', type: 'value', tracker });
             } else {
                 items.push({ id: tracker.id, kind: 'tracker', type: 'text', tracker, fieldCount: fieldsOf(tracker).length });
             }
@@ -1084,6 +1134,7 @@ export function createHudUI(root, options = {}) {
             else if (item.kind === 'bar-single') card = buildSingleBarCard(item.tracker);
             else if (item.kind === 'group') card = buildGroupCard(item.tracker);
             else if (item.kind === 'list') card = buildListCard(item.tracker);
+            else if (item.kind === 'value') card = buildValueCard(item.tracker);
             else card = buildTextCard(item.tracker);
 
             if (item.tracker?.hScroll === true) card.classList.add('hud-menu-hscroll');
@@ -1939,6 +1990,7 @@ export function createHudUI(root, options = {}) {
         const isGroup = type === 'group';
         const isList = type === 'list';
         setHidden(byId('hud_menu_tr_text_opts'), type !== 'text');
+        setHidden(byId('hud_menu_tr_value_opts'), type !== 'value');
         setHidden(byId('hud_menu_tr_list_opts'), !isList);
         setHidden(byId('hud_menu_tr_bar_opts'), !isBar);
         setHidden(byId('hud_menu_tr_group_opts'), !isGroup);
@@ -1948,6 +2000,7 @@ export function createHudUI(root, options = {}) {
 
         const hints = {
             text: 'Free text of any length. Add more fields to track a group of values in one card.',
+            value: 'A single number (integer or decimal) that is safe to calculate with. The AI returns only the number; an optional unit is appended on the HUD.',
             list: 'A list of entries such as quests, inventory notes or log lines. Each entry has a title; tap the title on the HUD to expand its details.',
             bar: 'One or more progress bars, for a single thing or one card per subject.',
             group: 'Related trackers of different types in one group card. Add items below and choose a data type for each.',
@@ -2328,6 +2381,7 @@ export function createHudUI(root, options = {}) {
             const fieldCount = byId('hud_menu_tr_list_fields')?.querySelectorAll('.hud-menu-meter-edit').length || 2;
             return { type: 'list', fieldCount };
         }
+        if (type === 'value') return { type: 'value' };
         const fieldCount = byId('hud_menu_tr_fields')?.querySelectorAll('.hud-menu-meter-edit').length || 1;
         return { type: 'text', fieldCount };
     }
@@ -3159,6 +3213,8 @@ export function createHudUI(root, options = {}) {
         byId('hud_menu_tr_hscroll').checked = tracker?.hScroll === true;
         const trackerDepth = Number(tracker?.deltaDepth);
         byId('hud_menu_tr_delta_depth').value = String(Number.isFinite(trackerDepth) ? trackerDepth : DEFAULT_DELTA_DEPTH);
+        byId('hud_menu_tr_unit').value = tracker?.type === 'value' && typeof tracker.unit === 'string' ? tracker.unit : '';
+        byId('hud_menu_tr_value_show_delta').checked = tracker?.type === 'value' && tracker.showDelta === true;
         setSelectedSeg('hud_menu_tr_icon_shape', sheet.iconShape);
 
         const trackerBars = tracker?.type === 'bar' ? barsOf(tracker) : [];
@@ -3181,7 +3237,9 @@ export function createHudUI(root, options = {}) {
                     ? 'group'
                     : tracker?.type === 'list'
                         ? 'list'
-                        : 'text',
+                        : tracker?.type === 'value'
+                            ? 'value'
+                            : 'text',
         );
         updateSheetVisibility();
         updateTrackerBackgroundUI();
@@ -3220,7 +3278,15 @@ export function createHudUI(root, options = {}) {
         const name = byId('hud_menu_tr_name').value.trim();
         const prompt = byId('hud_menu_tr_prompt').value.trim();
         const rawType = getSelectedSeg('hud_menu_tr_type');
-        const type = rawType === 'bar' ? 'bar' : rawType === 'group' ? 'group' : rawType === 'list' ? 'list' : 'text';
+        const type = rawType === 'bar'
+            ? 'bar'
+            : rawType === 'group'
+                ? 'group'
+                : rawType === 'list'
+                    ? 'list'
+                    : rawType === 'value'
+                        ? 'value'
+                        : 'text';
         const emoji = byId('hud_menu_tr_emoji').value.trim();
         const key = byId('hud_menu_tr_key').value.trim() || slugify(name);
 
@@ -3251,6 +3317,12 @@ export function createHudUI(root, options = {}) {
             }
             deltaDepth = Math.round(depthValue);
         }
+
+        const isValueType = type === 'value';
+        const unit = isValueType
+            ? byId('hud_menu_tr_unit').value.replace(/\s+/g, ' ').trim().slice(0, MAX_UNIT_LENGTH)
+            : '';
+        const valueShowDelta = isValueType && Boolean(byId('hud_menu_tr_value_show_delta').checked);
 
         let fieldsData = [];
         let barsData = [];
@@ -3464,10 +3536,20 @@ export function createHudUI(root, options = {}) {
             deltaDepth,
             hScroll: Boolean(byId('hud_menu_tr_hscroll').checked),
         };
+        if (isValueType) {
+            data.unit = unit;
+            if (valueShowDelta) data.showDelta = true;
+        }
 
         const existing = currentSheet.trackerId ? findTracker(settings, currentSheet.trackerId) : null;
         if (existing) {
             Object.assign(existing.tracker, data);
+            if (!isValueType) {
+                delete existing.tracker.unit;
+                delete existing.tracker.showDelta;
+            } else if (!valueShowDelta) {
+                delete existing.tracker.showDelta;
+            }
         } else {
             tab.items.push(createTracker({ ...data, id: currentSheet.draftId, enabled: true }));
         }

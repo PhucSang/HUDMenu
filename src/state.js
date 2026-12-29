@@ -227,6 +227,11 @@ function emptyBarValues(keys) {
 export function coerceTrackerValue(tracker, raw) {
     if (raw === null || raw === undefined) return { ok: false, value: null };
 
+    if (tracker.type === 'value') {
+        const num = toFiniteNumber(raw);
+        return num === null ? { ok: false, value: null } : { ok: true, value: num };
+    }
+
     if (tracker.type === 'text') {
         if (typeof raw === 'string') return { ok: true, value: raw };
         if (typeof raw === 'number' || typeof raw === 'boolean') {
@@ -440,6 +445,13 @@ function listIssue(parsed, tracker) {
     return listValueIssue(parsed.data[tracker.key], tracker);
 }
 
+function valueIssue(parsed, tracker) {
+    if (parsed.status === 'invalid') return 'invalid';
+    if (parsed.status !== 'ok') return 'missing';
+    if (!Object.hasOwn(parsed.data, tracker.key)) return 'missing';
+    return coerceTrackerValue(tracker, parsed.data[tracker.key]).ok ? null : 'invalid';
+}
+
 function singleBarIssue(parsed, tracker) {
     if (parsed.status === 'invalid') return 'invalid';
     if (parsed.status !== 'ok') return 'missing';
@@ -569,6 +581,8 @@ export function createEmptyState(trackers = []) {
             values[tracker.key] = source === 'single' ? emptySingleBarState(tracker) : emptySubjectState(tracker);
         } else if (tracker.type === 'list') {
             values[tracker.key] = { entries: [] };
+        } else if (tracker.type === 'value') {
+            values[tracker.key] = null;
         } else if (isTextFieldGroup(tracker)) {
             values[tracker.key] = { fields: emptyBarValues(fieldsOf(tracker).map(field => field.key)) };
         } else {
@@ -597,6 +611,7 @@ function computeCoreState(chat, trackers) {
     const textTrackers = [];
     const textGroupTrackers = [];
     const listTrackers = [];
+    const valueTrackers = [];
     const singleBarTrackers = [];
     const subjectBarTrackers = [];
     const groupTrackers = [];
@@ -622,6 +637,9 @@ function computeCoreState(chat, trackers) {
         } else if (tracker.type === 'list') {
             listTrackers.push(tracker);
             state.values[tracker.key] = { entries: [] };
+        } else if (tracker.type === 'value') {
+            valueTrackers.push(tracker);
+            state.values[tracker.key] = null;
         } else if (isTextFieldGroup(tracker)) {
             textGroupTrackers.push(tracker);
             state.values[tracker.key] = { fields: emptyBarValues(fieldsOf(tracker).map(field => field.key)) };
@@ -657,6 +675,10 @@ function computeCoreState(chat, trackers) {
         const issue = listIssue(newestParsed, tracker);
         if (issue) state.warnings[tracker.key] = issue;
     }
+    for (const tracker of valueTrackers) {
+        const issue = valueIssue(newestParsed, tracker);
+        if (issue) state.warnings[tracker.key] = issue;
+    }
     for (const tracker of singleBarTrackers) {
         const issue = singleBarIssue(newestParsed, tracker);
         if (issue) state.warnings[tracker.key] = issue;
@@ -680,11 +702,12 @@ function computeCoreState(chat, trackers) {
         }
     }
 
-    if (textTrackers.length === 0 && textGroupTrackers.length === 0 && listTrackers.length === 0 && singleBarTrackers.length === 0 && groupResolvers.length === 0) return state;
+    if (textTrackers.length === 0 && textGroupTrackers.length === 0 && listTrackers.length === 0 && valueTrackers.length === 0 && singleBarTrackers.length === 0 && groupResolvers.length === 0) return state;
 
     const resolvedText = new Set();
     const resolvedFields = new Map(textGroupTrackers.map(tracker => [tracker.key, new Set()]));
     const resolvedLists = new Set();
+    const resolvedValues = new Set();
     const resolvedBars = new Map(singleBarTrackers.map(tracker => [tracker.key, new Set()]));
 
     for (let i = chat.length - 1; i >= 0; i--) {
@@ -727,6 +750,16 @@ function computeCoreState(chat, trackers) {
             if (result.ok) {
                 state.values[tracker.key] = { entries: result.entries };
                 resolvedLists.add(tracker.key);
+            }
+        }
+
+        for (const tracker of valueTrackers) {
+            if (resolvedValues.has(tracker.key)) continue;
+            if (!Object.hasOwn(data, tracker.key)) continue;
+            const result = coerceTrackerValue(tracker, data[tracker.key]);
+            if (result.ok) {
+                state.values[tracker.key] = result.value;
+                resolvedValues.add(tracker.key);
             }
         }
 
@@ -818,6 +851,7 @@ function computeCoreState(chat, trackers) {
             return fieldsOf(tracker).every(field => done?.has(field.key));
         });
         const allListsDone = listTrackers.every(tracker => resolvedLists.has(tracker.key));
+        const allValuesDone = valueTrackers.every(tracker => resolvedValues.has(tracker.key));
         const allBarsDone = singleBarTrackers.every(tracker => {
             const done = resolvedBars.get(tracker.key);
             return barsOf(tracker).every(bar => done?.has(bar.key));
@@ -829,7 +863,7 @@ function computeCoreState(chat, trackers) {
             }
             return resolver.bars.every(bar => resolver.done.has(bar.key));
         });
-        if (allTextDone && allFieldsDone && allListsDone && allBarsDone && allGroupsDone) break;
+        if (allTextDone && allFieldsDone && allListsDone && allValuesDone && allBarsDone && allGroupsDone) break;
     }
 
     return state;
@@ -907,6 +941,7 @@ function groupTrackerDelta(tracker, current, previous) {
 
 function buildTrackerDelta(tracker, current, previous) {
     if (tracker.type === 'group') return groupTrackerDelta(tracker, current, previous);
+    if (tracker.type === 'value') return { value: numericDelta(current, previous) };
     if (tracker.type === 'bar') {
         const source = tracker.subject?.source ?? 'single';
         return source === 'single'
@@ -918,6 +953,7 @@ function buildTrackerDelta(tracker, current, previous) {
 
 function hasDeltaEnabled(tracker) {
     if (tracker?.type === 'list') return false;
+    if (tracker?.type === 'value') return tracker.showDelta === true;
     const anyFlag = list => Array.isArray(list) && list.some(item => item && item.showDelta === true);
     if (anyFlag(tracker?.fields) || anyFlag(tracker?.bars)) return true;
     if (Array.isArray(tracker?.children)) {

@@ -157,6 +157,7 @@
                 <div class="hud-menu-label">Data type</div>
                 <div id="hud_menu_tr_type" class="hud-menu-seg" role="group" aria-label="Data type">
                     <button type="button" class="hud-menu-seg-btn interactable" data-value="text">Text</button>
+                    <button type="button" class="hud-menu-seg-btn interactable" data-value="value">Value</button>
                     <button type="button" class="hud-menu-seg-btn interactable" data-value="list">List</button>
                     <button type="button" class="hud-menu-seg-btn interactable" data-value="bar">Progress bar</button>
                     <button type="button" class="hud-menu-seg-btn interactable" data-value="group">Group</button>
@@ -171,6 +172,20 @@
                         <i class="fa-solid fa-plus" aria-hidden="true"></i> Add field
                     </button>
                     <div class="hud-menu-hint">One field is shown as plain text. Two or more fields become labeled rows inside the same card, and each field can have its own icon.</div>
+                </div>
+            </div>
+            <div id="hud_menu_tr_value_opts" class="hud-menu-hidden">
+                <div class="hud-menu-field">
+                    <label for="hud_menu_tr_unit">Unit (optional)</label>
+                    <input id="hud_menu_tr_unit" type="text" maxlength="24" autocomplete="off" placeholder="e.g. $, %, km, gold">
+                    <div class="hud-menu-hint">Appended after the number when shown, e.g. “12 km”. The AI always returns only the number — leave this empty for no unit.</div>
+                </div>
+                <div class="hud-menu-field">
+                    <label class="hud-menu-check">
+                        <input id="hud_menu_tr_value_show_delta" type="checkbox">
+                        <span>Show change (↑/↓)</span>
+                    </label>
+                    <div class="hud-menu-hint">Shows a green ↑ or red ↓ with the amount changed since an earlier AI reply. Uses the Change scan depth below.</div>
                 </div>
             </div>
             <div id="hud_menu_tr_list_opts" class="hud-menu-hidden">
@@ -243,7 +258,7 @@
             <div id="hud_menu_tr_delta_depth_field" class="hud-menu-field">
                 <label for="hud_menu_tr_delta_depth">Change scan depth</label>
                 <input id="hud_menu_tr_delta_depth" type="number" min="2" max="50" step="1" inputmode="numeric" placeholder="2">
-                <div class="hud-menu-hint">How many recent AI replies the change indicator compares. 2 compares the newest reply with the reply before it; 3 compares with the reply two replies back. Tick “Show change (↑/↓)” on a field or bar to show a green ↑ or red ↓ with the amount.</div>
+                <div class="hud-menu-hint">How many recent AI replies the change indicator compares. 2 compares the newest reply with the reply before it; 3 compares with the reply two replies back. Tick “Show change (↑/↓)” on a field, bar or Value tracker to show a green ↑ or red ↓ with the amount.</div>
             </div>
 
             <div class="hud-menu-field">

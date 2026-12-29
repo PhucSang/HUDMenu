@@ -5,7 +5,7 @@ A mobile-first UI extension for [SillyTavern](https://github.com/SillyTavern/Sil
 - **Read-only main page** — cards only, so accidental taps can't change anything. Editing happens in a separate Settings page, and card arrangement only changes in an explicit *Customize layout* mode.
 - **Profiles** — every profile is a save file for a whole HUD Menu: its own tabs, trackers and card layout. Switch between profiles from Settings, create, rename, copy or delete them, and link one or more character cards to a profile so it is selected automatically when you chat with that character.
 - **You define the trackers** — each profile holds its own tabs and trackers, each with a name, a prompt, a data type, and an optional icon.
-- **Four data types** — **Text** (free-form text of any length), **List** (a collapsible list of entries such as quests, each with a title and details you expand by tapping), **Progress bar** (one or more bars for a single value, or one card per subject with a fixed list of names or subjects discovered from the story), or **Group** (several related trackers of different types bundled into one card with a single shared prompt).
+- **Five data types** — **Text** (free-form text of any length), **Value** (a single number — integer or decimal — with an optional display unit), **List** (a collapsible list of entries such as quests, each with a title and details you expand by tapping), **Progress bar** (one or more bars for a single value, or one card per subject with a fixed list of names or subjects discovered from the story), or **Group** (several related trackers of different types bundled into one card with a single shared prompt).
 - **Hidden JSON contract** — every AI reply ends with an invisible fenced JSON block that SillyTavern never shows in chat. The HUD parses it and updates the cards.
 
 ## Install
@@ -47,11 +47,11 @@ A **tab** has a name, an optional emoji, and an optional background image (set i
 | --- | --- |
 | Name | Also used to suggest the JSON key (editable under *Advanced*) |
 | Prompt | What to track, how values change, and how long/format text should be; `{{char}}` and `{{user}}` macros work |
-| Data type | `Text` (one value, or a group of labelled fields in one card), `List` (a collapsible list of entries with a title and detail fields, e.g. quests), `Progress bar` (one or more bars with label, min, max and color) or `Group` (a bundle of Text and Progress bar items sharing one card and prompt) |
+| Data type | `Text` (one value, or a group of labelled fields in one card), `Value` (a single number with an optional display unit), `List` (a collapsible list of entries with a title and detail fields, e.g. quests), `Progress bar` (one or more bars with label, min, max and color) or `Group` (a bundle of Text and Progress bar items sharing one card and prompt) |
 | Icon | Emoji, or an uploaded image. Uploading opens a crop box (square with rounded corners for the **Default** avatar style, or a circle for the **Circle** style) and stores the cropped 128×128 PNG in your SillyTavern user files (each field of a Text group or List tracker, and each Text item field inside a Group, can also have its own icon) |
 | Horizontal scrollbar | Off by default — text wraps and bars fit inside the card. Tick **Horizontal scrollbar** to keep text lines and bars at their full width and scroll the card sideways |
 | Background image | Optional, with its own opacity slider: **None**, **Whole card** (one image behind the entire tracker card), or **Title & content** (one image for the tracker title bar and another for the content area, each with its own opacity) |
-| Change scan depth | 2–50 (default 2). How many recent AI replies the change indicator compares: 2 compares the newest reply with the one before it, 3 compares with the reply two replies back, and so on. Used by Text and Progress bar trackers; List trackers don't show change indicators |
+| Change scan depth | 2–50 (default 2). How many recent AI replies the change indicator compares: 2 compares the newest reply with the one before it, 3 compares with the reply two replies back, and so on. Used by Text, Progress bar and Value trackers; List trackers don't show change indicators |
 
 Enable switches decide which trackers are actually sent to the AI; disabled ones stay configured but are excluded from the prompt and hidden from the HUD.
 
@@ -61,7 +61,7 @@ The tracker editor's **Icon** section also has an **Avatar style** switch: **Def
 
 ### Text trackers (single value or a group of fields)
 
-A **Text** tracker stores text with no length limit — use it for a short value like a mood, a paragraph of inner thoughts, a number written as text (e.g. money), or anything else. The prompt decides what to write and how long it should be.
+A **Text** tracker stores text with no length limit — use it for a short value like a mood, a paragraph of inner thoughts, or anything else. The prompt decides what to write and how long it should be. For real numbers, use a **Value** tracker instead so calculations and change indicators are reliable.
 
 A Text tracker can also group **several values in one card**: the tracker name becomes the group title (e.g. *World Status*) and each field is a labelled row inside that same block. Every tracker keeps its own icon, and when there are two or more fields each field can also have its own icon (emoji or uploaded image) shown next to its label. Add fields under **Fields → Add field** in the tracker editor; the prompt describes what each field should contain. With one field the AI returns a plain JSON string (unchanged from before); with two or more fields it returns an object keyed by the field keys:
 
@@ -72,6 +72,21 @@ A Text tracker can also group **several values in one card**: the tracker name b
 ````
 
 Trackers saved before text groups existed load as a one-field Text tracker (`Value`), so they keep working without changes.
+
+### Value trackers (numbers with an optional unit)
+
+A **Value** tracker stores one number — integer, decimal, negative or zero — and is meant for anything you calculate with: money, ammo, reputation, weight, score. The AI is told to return **only a plain JSON number** (no unit, currency symbol, commas or text), so the value is parsed as a real number and the change indicator (`Show change (↑/↓)`) works reliably:
+
+````
+```hud-menu
+{"money": 125.5, "reputation": -3, "ammo": 0}
+```
+````
+
+- **Unit (optional)** in the tracker editor: type any short text (up to 24 characters), e.g. `$`, `%`, `km` or `gold`. The HUD appends it after the number when displaying, e.g. `125.5 gold`. The AI never sees or returns this unit — it always outputs only the number, and the unit is purely a display suffix.
+- **Show change (↑/↓)** shows a green ↑ or red ↓ with the amount changed since an earlier AI reply, using the same **Change scan depth** as other trackers. Decimals are kept (the badge rounds to at most 6 decimal places for display, and the value card shows the number without the 2-decimal rounding used by bars).
+- Parsing is strict about being numeric: JSON numbers and numeric strings like `"12.5"` are accepted; values like `"$12"`, `"12 gold"`, `true`, `null`, arrays or objects are rejected as invalid and the previous value is kept with a warning. A missing value falls back to an earlier reply the same way other trackers do.
+- Numbers are shown with thousands separators (e.g. `1,250.75`); use the prompt for rounding rules if you don't want long decimals.
 
 ### List trackers (collapsible summary entries)
 
@@ -131,7 +146,7 @@ Configure it in the tracker editor:
 
 - **Name** is the title of the group card.
 - **Prompt** describes the whole group — what each item is and how the values change.
-- Data type **Group** shows a **Group items** list that starts with one dropdown reading **Choose Data Type**. Press **+ Add item** to add more dropdowns. Each dropdown offers the existing data types — **Text** or **Progress bar** — and picking one opens that type's settings for the item (List trackers are added from the main Data type selector, not inside a Group):
+- Data type **Group** shows a **Group items** list that starts with one dropdown reading **Choose Data Type**. Press **+ Add item** to add more dropdowns. Each dropdown offers the existing data types — **Text** or **Progress bar** — and picking one opens that type's settings for the item (List and Value trackers are added from the main Data type selector, not inside a Group):
   - **Text**: item name, plus its own **Fields** list (one field = plain text, two or more fields = labelled rows with their own icons).
   - **Progress bar**: item name, plus its own **Bars** and **Subjects** settings (Single, Fixed names or From story).
 - Items keep their order, can be removed with the trash button, and a group can hold up to 20 items.
@@ -147,11 +162,11 @@ The group is stored under its own JSON key as an object keyed by the item keys. 
 
 The AI is told the key, type and range of every item, and the group prompt explains the rules. Missing or invalid items keep their previous value independently and the group card shows a warning, just like other trackers.
 
-Older settings are migrated automatically: `number` with display *value*, `text` and `prose` become **Text**; `number` with display *bar* and `subject` trackers become **Progress bar**. Units are not a separate field anymore — include them in the prompt or as part of the text value.
+Older settings are migrated automatically: `text` and `prose` become **Text**; `number` with display *value* becomes **Value** (keeping its unit and Show change flag); `number` with display *bar* and `subject` trackers become **Progress bar**. For Text trackers, include units in the prompt or as part of the text value; use a Value tracker when you want a unit appended automatically.
 
 ### Change indicators
 
-Any text field or progress bar (not List entries) can show how much its numeric value changed since an earlier AI reply — a green **↑ +N** when it went up and a red **↓ -N** when it went down. It's purely visual and doesn't change the prompt or what the AI sends.
+Any text field, progress bar or Value tracker (not List entries) can show how much its numeric value changed since an earlier AI reply — a green **↑ +N** when it went up and a red **↓ -N** when it went down. It's purely visual and doesn't change the prompt or what the AI sends.
 
 - Tick **Show change (↑/↓)** in the tracker editor on the text field or bar you want to watch (in a text group, on each field row; in a group tracker, on each text field or bar of an item). The setting is stored per field/bar, so you can mix and match in the same card.
 - Set the tracker's **Change scan depth** (2–50, default 2) to choose how far back to compare: depth 2 compares the newest AI reply with the reply before it, depth 3 compares with the reply two replies back, and so on. Each tracker has its own depth.

@@ -67,7 +67,8 @@ test('normalizeSettings normalizes text group fields and fills legacy text track
         { key: 'field_5', label: 'Field 5', emoji: '', iconPath: '' },
     ]);
 
-    assert.deepEqual(old.fields, [{ key: 'value', label: 'Value', emoji: '', iconPath: '' }]);
+    assert.equal(old.type, 'value');
+    assert.deepEqual(old.fields, []);
     assert.deepEqual(bar.fields, []);
 });
 
