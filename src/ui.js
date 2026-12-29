@@ -13,6 +13,7 @@ import {
     MAX_GROUP_ITEMS,
     MAX_KEEP_REPLIES,
     MAX_LABEL_LENGTH,
+    MAX_PROFILE_IMPORT_BYTES,
     MAX_PROFILE_NAME_LENGTH,
     MAX_SUBJECTS,
     MAX_TAB_NAME_LENGTH,
@@ -23,6 +24,7 @@ import {
 } from './config.js';
 import {
     allIconPaths,
+    addImportedProfile,
     characterLinkKey,
     characterMatchesLink,
     copyActiveProfile,
@@ -51,11 +53,19 @@ import {
     deleteIconFile,
     openIconImage,
     prepareIconFile,
+    readIconFile,
     renderCroppedIcon,
     renderCroppedImage,
     resolveIconCrop,
     uploadIconFile,
 } from './icons.js';
+import {
+    buildProfileExport,
+    collectProfileFilePaths,
+    parseProfileImport,
+    profileExportFileName,
+    remapProfileFilePaths,
+} from './profile-io.js';
 import {
     CARD_GAP,
     MAX_CARD_HEIGHT,
@@ -1802,6 +1812,121 @@ export function createHudUI(root, options = {}) {
         saveSettings();
         releaseIconPaths(stalePaths);
         afterProfileChange('Profile deleted');
+    }
+
+    /* ---------- Profile import / export ---------- */
+
+    async function exportActiveProfile() {
+        const settings = getSettings();
+        const profile = getActiveProfile(settings);
+        if (!profile) return;
+        const errorEl = byId('hud_menu_profile_io_error');
+        showError(errorEl, '');
+        const paths = collectProfileFilePaths(profile);
+        const files = {};
+        let missing = 0;
+        for (const path of paths) {
+            try {
+                const data = await readIconFile(path);
+                if (data) files[path] = data;
+                else missing += 1;
+            } catch (error) {
+                missing += 1;
+                console.warn(`[${MODULE_NAME}] Could not read ${path} for profile export`, error);
+            }
+        }
+        let payload;
+        try {
+            payload = buildProfileExport(profile, files);
+        } catch (error) {
+            showError(errorEl, 'Could not build the export file.');
+            console.error(`[${MODULE_NAME}] Failed to build profile export`, error);
+            return;
+        }
+        try {
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = profileExportFileName(profile.name);
+            link.style.display = 'none';
+            document.body.append(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 4000);
+        } catch (error) {
+            showError(errorEl, 'Could not download the export file.');
+            console.error(`[${MODULE_NAME}] Failed to download profile export`, error);
+            return;
+        }
+        const note = missing > 0
+            ? `Exported "${profile.name}" (${missing} image${missing === 1 ? '' : 's'} could not be read)`
+            : `Exported "${profile.name}"`;
+        notify(missing > 0 ? 'warning' : 'success', note);
+    }
+
+    function openProfileImportPicker() {
+        const input = byId('hud_menu_profile_import_file');
+        if (!input) return;
+        showError(byId('hud_menu_profile_io_error'), '');
+        input.value = '';
+        input.click();
+    }
+
+    async function importProfileFromFile(file) {
+        if (!file) return;
+        const errorEl = byId('hud_menu_profile_io_error');
+        showError(errorEl, '');
+        if (file.size > MAX_PROFILE_IMPORT_BYTES) {
+            const message = 'This file is too large to be a HUD Menu profile export.';
+            showError(errorEl, message);
+            notify('error', message);
+            return;
+        }
+        let parsed;
+        try {
+            parsed = parseProfileImport(await file.text());
+        } catch (error) {
+            console.error(`[${MODULE_NAME}] Failed to read the import file`, error);
+            parsed = { ok: false, error: 'Could not read this file.' };
+        }
+        if (!parsed.ok) {
+            showError(errorEl, parsed.error);
+            notify('error', parsed.error);
+            return;
+        }
+
+        // Re-upload embedded images so they live in this device's user files.
+        const pathMap = new Map();
+        let failedUploads = 0;
+        for (const [oldPath, base64] of Object.entries(parsed.files)) {
+            try {
+                const newPath = await uploadIconFile(base64, 'profile');
+                if (newPath) pathMap.set(oldPath, newPath);
+                else failedUploads += 1;
+            } catch (error) {
+                failedUploads += 1;
+                console.warn(`[${MODULE_NAME}] Could not upload imported image ${oldPath}`, error);
+            }
+        }
+        remapProfileFilePaths(parsed.profile, pathMap);
+
+        let profile;
+        try {
+            const settings = getSettings();
+            profile = addImportedProfile(settings, parsed.profile);
+            saveSettings();
+        } catch (error) {
+            console.error(`[${MODULE_NAME}] Failed to save imported profile`, error);
+            const message = 'Could not save the imported profile.';
+            showError(errorEl, message);
+            notify('error', message);
+            return;
+        }
+        afterProfileChange(`Imported profile "${profile.name}"`);
+        if (failedUploads > 0) {
+            showError(errorEl, `${failedUploads} image${failedUploads === 1 ? '' : 's'} could not be uploaded; those images will not show until you add them again.`);
+        }
     }
 
     /* ---------- Linked characters ---------- */
@@ -4231,6 +4356,15 @@ export function createHudUI(root, options = {}) {
         on('hud_menu_profile_rename', 'click', () => openProfileRenameDialog());
         on('hud_menu_profile_copy', 'click', () => copyProfile());
         on('hud_menu_profile_delete', 'click', () => deleteActiveProfile());
+        on('hud_menu_profile_export', 'click', () => { void exportActiveProfile(); });
+        on('hud_menu_profile_import', 'click', () => openProfileImportPicker());
+        on('hud_menu_profile_import_file', 'change', (event) => {
+            const input = event.target;
+            const file = input?.files?.[0];
+            void importProfileFromFile(file).finally(() => {
+                if (input) input.value = '';
+            });
+        });
         on('hud_menu_profile_cancel', 'click', () => closeProfileRenameDialog());
         on('hud_menu_profile_save', 'click', () => saveProfileRename());
         on('hud_menu_profile_name_input', 'keydown', (event) => {

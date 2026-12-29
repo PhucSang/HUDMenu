@@ -126,6 +126,14 @@
             state.uploads.delete(body.path);
             return new Response('', { status: 200 });
         }
+        if (target.startsWith('/user/files/')) {
+            const path = target.split('?')[0];
+            if (!state.uploads.has(path)) return new Response('', { status: 404 });
+            const binary = atob(state.uploads.get(path));
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+            return new Response(bytes, { status: 200, headers: { 'Content-Type': 'image/png' } });
+        }
         return realFetch(url, init);
     };
 

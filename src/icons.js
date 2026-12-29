@@ -208,7 +208,9 @@ export async function prepareIconFile(file) {
  */
 export async function uploadIconFile(base64, trackerId) {
     const context = SillyTavern.getContext();
-    const name = `${ICON_FILE_PREFIX}${trackerId}_${Date.now().toString(36)}.png`;
+    // A random suffix keeps rapid uploads (e.g. importing a profile with many images) from colliding.
+    const suffix = Math.random().toString(36).slice(2, 6);
+    const name = `${ICON_FILE_PREFIX}${trackerId}_${Date.now().toString(36)}_${suffix}.png`;
     const response = await fetch('/api/files/upload', {
         method: 'POST',
         headers: context.getRequestHeaders(),
@@ -222,6 +224,36 @@ export async function uploadIconFile(base64, trackerId) {
         throw new Error('Icon upload returned no path.');
     }
     return result.path;
+}
+
+/**
+ * Reads an uploaded icon / background file back as raw base64 (no data: prefix).
+ * Used when exporting a profile so the JSON file carries its images.
+ * @param {string} path
+ * @returns {Promise<string>}
+ */
+export async function readIconFile(path) {
+    if (!path) return '';
+    let headers = {};
+    try {
+        headers = SillyTavern.getContext().getRequestHeaders?.() ?? {};
+    } catch {
+        headers = {};
+    }
+    const response = await fetch(path, { headers });
+    if (!response.ok) {
+        throw new Error(`Could not read ${path} (${response.status})`);
+    }
+    const blob = await response.blob();
+    return await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+            const result = typeof reader.result === 'string' ? reader.result : '';
+            resolve(result.replace(/^data:[^,]*,/, ''));
+        };
+        reader.onerror = () => reject(new Error(`Could not read ${path}`));
+        reader.readAsDataURL(blob);
+    });
 }
 
 /**

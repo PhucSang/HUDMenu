@@ -54,7 +54,17 @@
                                 </button>
                             </div>
                         </div>
-                        <div class="hud-menu-hint">Each profile keeps its own tabs, trackers and card layout.</div>
+                        <div class="hud-menu-profile-io">
+                            <button id="hud_menu_profile_export" class="hud-menu-btn interactable" type="button" title="Export profile as a JSON file" aria-label="Export profile">
+                                <i class="fa-solid fa-file-export" aria-hidden="true"></i> Export profile
+                            </button>
+                            <button id="hud_menu_profile_import" class="hud-menu-btn interactable" type="button" title="Import a profile from a JSON file" aria-label="Import profile">
+                                <i class="fa-solid fa-file-import" aria-hidden="true"></i> Import profile
+                            </button>
+                            <input id="hud_menu_profile_import_file" type="file" accept=".json,application/json" class="hud-menu-hidden" aria-hidden="true" tabindex="-1">
+                        </div>
+                        <div id="hud_menu_profile_io_error" class="hud-menu-error hud-menu-hidden"></div>
+                        <div class="hud-menu-hint">Each profile keeps its own tabs, trackers and card layout. Export and import move a profile (with its images) as a JSON file.</div>
                         <div class="hud-menu-profile-links">
                             <div class="hud-menu-profile-links-head">
                                 <div class="hud-menu-label">Linked characters</div>

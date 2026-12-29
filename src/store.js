@@ -829,6 +829,54 @@ export function copyActiveProfile(settings) {
 }
 
 /**
+ * First free name for an imported profile: keeps the original name when it is free,
+ * otherwise appends " (Imported)" / " (Imported N)".
+ * @param {object[]} profiles
+ * @param {string} name
+ */
+export function nextImportedProfileName(profiles, name) {
+    const used = profileNamesLower(profiles);
+    const base = (String(name ?? '').trim().slice(0, MAX_PROFILE_NAME_LENGTH) || 'Imported Profile');
+    if (!used.has(base.toLowerCase())) return base;
+    for (let i = 1; i < 100000; i++) {
+        const candidate = `${base} (Imported${i === 1 ? '' : ` ${i}`})`.slice(0, MAX_PROFILE_NAME_LENGTH);
+        if (!used.has(candidate.toLowerCase())) return candidate;
+    }
+    return `Imported Profile ${Date.now()}`.slice(0, MAX_PROFILE_NAME_LENGTH);
+}
+
+/**
+ * Adds an imported profile (already parsed from a JSON file) as a new profile and selects it.
+ * Tabs and trackers are normalized like any other profile; character links that already
+ * belong to another profile are dropped.
+ * @param {object} settings
+ * @param {{ name?: string, tabs?: any[], characters?: any[] }} rawProfile
+ */
+export function addImportedProfile(settings, rawProfile) {
+    const source = rawProfile && typeof rawProfile === 'object' && !Array.isArray(rawProfile) ? rawProfile : {};
+    const claimed = [];
+    for (const profile of settings.profiles ?? []) {
+        for (const link of Array.isArray(profile?.characters) ? profile.characters : []) claimed.push(link);
+    }
+    const characters = normalizeCharacterLinks(source.characters).filter(link => {
+        if (claimed.some(existing => characterMatchesLink(existing, link))) return false;
+        claimed.push(link);
+        return true;
+    });
+    let id = uid('pr');
+    while ((settings.profiles ?? []).some(profile => profile.id === id)) id = uid('pr');
+    const profile = {
+        id,
+        name: nextImportedProfileName(settings.profiles, source.name),
+        tabs: normalizeTabs(source.tabs),
+        characters,
+    };
+    settings.profiles.push(profile);
+    settings.activeProfileId = profile.id;
+    return profile;
+}
+
+/**
  * Renames a profile. Returns false when the profile does not exist or the name is empty.
  * @param {object} settings
  * @param {string} profileId

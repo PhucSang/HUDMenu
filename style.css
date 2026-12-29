@@ -970,6 +970,21 @@
     background: var(--hud-surface-strong);
 }
 
+#hud_menu_root .hud-menu-profile-io {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#hud_menu_root .hud-menu-profile-io .hud-menu-btn {
+    flex: 1;
+    min-width: 0;
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 13px;
+    white-space: nowrap;
+}
+
 /* ---------- Linked characters ---------- */
 
 #hud_menu_root .hud-menu-profile-links {

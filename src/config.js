@@ -71,6 +71,9 @@ export const MAX_UNIT_LENGTH = 24;
 export const MAX_EMOJI_LENGTH = 16;
 export const MAX_TAB_NAME_LENGTH = 40;
 export const MAX_PROFILE_NAME_LENGTH = 60;
+
+/** Largest profile export file accepted on import (bytes). */
+export const MAX_PROFILE_IMPORT_BYTES = 25 * 1024 * 1024;
 export const MAX_KEY_LENGTH = 40;
 
 /** Uploaded icons are downscaled to this many pixels on the longest side. */
