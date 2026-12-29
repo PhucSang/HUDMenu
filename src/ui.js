@@ -3,8 +3,10 @@ import {
     DEFAULT_BACKGROUND_OPACITY,
     DEFAULT_BAR_COLOR,
     DEFAULT_BAR_MAX,
+    DEFAULT_DELTA_DEPTH,
     ICON_ACCEPT,
     MAX_BARS,
+    MAX_DELTA_DEPTH,
     MAX_EMOJI_LENGTH,
     MAX_FIELDS,
     MAX_GROUP_ITEMS,
@@ -14,6 +16,7 @@ import {
     MAX_SUBJECTS,
     MAX_TAB_NAME_LENGTH,
     METER_COLORS,
+    MIN_DELTA_DEPTH,
     MODULE_NAME,
 } from './config.js';
 import {
@@ -62,7 +65,7 @@ import {
 } from './layout.js';
 import { cardBaseId, cleanSubjectName, subjectCardId, subjectNameKey } from './subjects.js';
 
-const EMPTY_SNAPSHOT = { values: {}, warnings: {}, lastReplyStatus: 'no_reply' };
+const EMPTY_SNAPSHOT = { values: {}, warnings: {}, lastReplyStatus: 'no_reply', deltas: {} };
 
 function clamp(value, min, max) {
     return Math.min(Math.max(value, min), max);
@@ -300,7 +303,22 @@ export function createHudUI(root, options = {}) {
         return { valueEl, bg, scrollEl };
     }
 
-    function buildTextFieldRows(fields, fieldValues) {
+    function makeDeltaBadge(delta) {
+        if (typeof delta !== 'number' || !Number.isFinite(delta)) return null;
+        const rounded = Math.round(delta * 100) / 100;
+        if (!Number.isFinite(rounded) || rounded === 0) return null;
+        const up = rounded > 0;
+        const badge = make('span', `hud-menu-delta ${up ? 'is-up' : 'is-down'}`);
+        badge.textContent = `${up ? '↑' : '↓'} ${up ? '+' : '-'}${formatNumber(Math.abs(rounded))}`;
+        badge.setAttribute('aria-label', `${up ? 'Increased' : 'Decreased'} by ${formatNumber(Math.abs(rounded))}`);
+        return badge;
+    }
+
+    function trackerDeltaOf(tracker) {
+        return snapshot.deltas?.[tracker.key] ?? null;
+    }
+
+    function buildTextFieldRows(fields, fieldValues, deltaState = null) {
         const wrap = make('div', 'hud-menu-text-fields');
         for (const field of fields) {
             const row = make('div', 'hud-menu-text-field');
@@ -319,11 +337,18 @@ export function createHudUI(root, options = {}) {
             row.append(label);
             const value = fieldValues[field.key];
             const hasFieldValue = typeof value === 'string' && value.length > 0;
-            row.append(make(
+            const valueRow = make('div', 'hud-menu-text-field-value-row');
+            valueRow.append(make(
                 'div',
                 `hud-menu-text-field-value${hasFieldValue ? '' : ' hud-menu-placeholder'}`,
                 hasFieldValue ? value : '—',
             ));
+            if (field.showDelta === true) {
+                const delta = fields.length > 1 ? deltaState?.fields?.[field.key] : deltaState?.value;
+                const badge = makeDeltaBadge(delta);
+                if (badge) valueRow.append(badge);
+            }
+            row.append(valueRow);
             wrap.append(row);
         }
         return wrap;
@@ -342,20 +367,27 @@ export function createHudUI(root, options = {}) {
         const fields = fieldsOf(tracker);
         const rawValue = Object.hasOwn(snapshot.values ?? {}, tracker.key) ? snapshot.values[tracker.key] : null;
         const warning = snapshot.warnings?.[tracker.key];
+        const deltaState = trackerDeltaOf(tracker);
         const { valueEl, scrollEl } = createCardValue();
         let hasValue = false;
 
         if (fields.length > 1) {
             const fieldValues = rawValue?.fields && typeof rawValue.fields === 'object' ? rawValue.fields : {};
             hasValue = fields.some(field => typeof fieldValues[field.key] === 'string' && fieldValues[field.key].length > 0);
-            scrollEl.append(buildTextFieldRows(fields, fieldValues));
+            scrollEl.append(buildTextFieldRows(fields, fieldValues, deltaState));
         } else {
             hasValue = typeof rawValue === 'string' && rawValue.length > 0;
-            scrollEl.append(make(
+            const textRow = make('div', 'hud-menu-text-row');
+            textRow.append(make(
                 'div',
                 `hud-menu-text${hasValue ? '' : ' hud-menu-placeholder'}`,
                 hasValue ? rawValue : '—',
             ));
+            if (fields[0]?.showDelta === true) {
+                const badge = makeDeltaBadge(deltaState?.value);
+                if (badge) textRow.append(badge);
+            }
+            scrollEl.append(textRow);
         }
         card.append(valueEl);
 
@@ -381,6 +413,7 @@ export function createHudUI(root, options = {}) {
         const state = snapshot.values?.[tracker.key];
         const values = state?.bars ?? {};
         const warning = snapshot.warnings?.[tracker.key];
+        const deltaState = trackerDeltaOf(tracker);
         const hasValue = bars.some(bar => typeof values[bar.key] === 'number' && Number.isFinite(values[bar.key]));
 
         const { valueEl, scrollEl } = createCardValue();
@@ -392,11 +425,17 @@ export function createHudUI(root, options = {}) {
             const percent = hasBarValue && span > 0 ? clamp(((rawValue - bar.min) / span) * 100, 0, 100) : 0;
 
             const row = make('div', 'hud-menu-bar-row');
-            row.append(make(
+            const valueGroup = make('div', 'hud-menu-bar-value-group');
+            valueGroup.append(make(
                 'div',
                 `hud-menu-number${hasBarValue ? '' : ' hud-menu-placeholder'}`,
                 hasBarValue ? formatNumber(rawValue) : '—',
             ));
+            if (bar.showDelta === true) {
+                const badge = makeDeltaBadge(deltaState?.bars?.[bar.key]);
+                if (badge) valueGroup.append(badge);
+            }
+            row.append(valueGroup);
             if (hasBarValue) {
                 row.append(make('div', 'hud-menu-range', `/ ${formatNumber(bar.max)}`));
             }
@@ -410,7 +449,13 @@ export function createHudUI(root, options = {}) {
             scrollEl.append(row, barEl);
         } else {
             const barsEl = make('div', 'hud-menu-subject-bars');
-            bars.forEach((bar, index) => barsEl.append(buildMeterRow(bar, values[bar.key], index === 0)));
+            bars.forEach((bar, index) => barsEl.append(buildMeterRow(
+                bar,
+                values[bar.key],
+                index === 0,
+                bar.label,
+                bar.showDelta === true ? deltaState?.bars?.[bar.key] : null,
+            )));
             scrollEl.append(barsEl);
         }
         card.append(valueEl);
@@ -423,23 +468,31 @@ export function createHudUI(root, options = {}) {
         return card;
     }
 
-    function buildGroupTextItem(child, value) {
+    function buildGroupTextItem(child, value, deltaState = null) {
         const item = make('div', 'hud-menu-group-item');
         const fields = fieldsOf(child);
         if (fields.length > 1) {
             item.append(make('div', 'hud-menu-group-item-title', child.label));
             const fieldValues = value?.fields && typeof value.fields === 'object' ? value.fields : {};
-            item.append(buildTextFieldRows(fields, fieldValues));
+            item.append(buildTextFieldRows(fields, fieldValues, deltaState));
         } else {
+            const singleField = {
+                key: 'value',
+                label: child.label,
+                emoji: '',
+                iconPath: '',
+            };
+            if (fields[0]?.showDelta === true) singleField.showDelta = true;
             item.append(buildTextFieldRows(
-                [{ key: 'value', label: child.label, emoji: '', iconPath: '' }],
+                [singleField],
                 { value: typeof value === 'string' ? value : null },
+                deltaState,
             ));
         }
         return item;
     }
 
-    function buildGroupBarItem(child, value) {
+    function buildGroupBarItem(child, value, deltaState = null) {
         const item = make('div', 'hud-menu-group-item');
         const bars = barsOf(child);
         const source = subjectSourceOf(child);
@@ -448,11 +501,23 @@ export function createHudUI(root, options = {}) {
             const values = value?.bars ?? {};
             if (bars.length <= 1) {
                 const bar = bars[0] ?? { key: 'value', label: child.label, min: 0, max: 100, color: DEFAULT_BAR_COLOR };
-                item.append(buildMeterRow(bar, values[bar.key], true, child.label));
+                item.append(buildMeterRow(
+                    bar,
+                    values[bar.key],
+                    true,
+                    child.label,
+                    bar.showDelta === true ? deltaState?.bars?.[bar.key] : null,
+                ));
             } else {
                 item.append(make('div', 'hud-menu-group-item-title', child.label));
                 const wrap = make('div', 'hud-menu-subject-bars');
-                bars.forEach((bar, index) => wrap.append(buildMeterRow(bar, values[bar.key], index === 0)));
+                bars.forEach((bar, index) => wrap.append(buildMeterRow(
+                    bar,
+                    values[bar.key],
+                    index === 0,
+                    bar.label,
+                    bar.showDelta === true ? deltaState?.bars?.[bar.key] : null,
+                )));
                 item.append(wrap);
             }
             return item;
@@ -469,7 +534,14 @@ export function createHudUI(root, options = {}) {
             const block = make('div', 'hud-menu-group-subject-block');
             block.append(make('div', 'hud-menu-group-subject-name', subject.name));
             const barsWrap = make('div', 'hud-menu-subject-bars');
-            bars.forEach((bar, index) => barsWrap.append(buildMeterRow(bar, subject.values?.[bar.key], index === 0)));
+            const subjectDelta = deltaState?.subjects?.[subject.key];
+            bars.forEach((bar, index) => barsWrap.append(buildMeterRow(
+                bar,
+                subject.values?.[bar.key],
+                index === 0,
+                bar.label,
+                bar.showDelta === true ? subjectDelta?.[bar.key] : null,
+            )));
             block.append(barsWrap);
             wrap.append(block);
         }
@@ -520,14 +592,15 @@ export function createHudUI(root, options = {}) {
         const children = groupChildrenOf(tracker);
         const state = snapshot.values?.[tracker.key];
         const childValues = state?.children ?? {};
+        const childDeltas = trackerDeltaOf(tracker)?.children ?? {};
 
         if (children.length === 0) {
             list.append(make('div', 'hud-menu-subject-empty-text', 'No items in this group yet.'));
         } else {
             for (const child of children) {
                 const childValue = childValues[child.key];
-                if (child.type === 'bar') list.append(buildGroupBarItem(child, childValue));
-                else list.append(buildGroupTextItem(child, childValue));
+                if (child.type === 'bar') list.append(buildGroupBarItem(child, childValue, childDeltas[child.key] ?? null));
+                else list.append(buildGroupTextItem(child, childValue, childDeltas[child.key] ?? null));
             }
         }
         scrollEl.append(list);
@@ -588,17 +661,23 @@ export function createHudUI(root, options = {}) {
         card.append(resizeGrip);
     }
 
-    function buildMeterRow(bar, value, isMain, displayLabel = bar.label) {
+    function buildMeterRow(bar, value, isMain, displayLabel = bar.label, delta = null) {
         const block = make('div', `hud-menu-meter${isMain ? ' is-main' : ''}`);
         const head = make('div', 'hud-menu-meter-head');
         const hasValue = typeof value === 'number' && Number.isFinite(value);
+        const valueGroup = make('div', 'hud-menu-meter-value-group');
+        valueGroup.append(make(
+            'span',
+            `hud-menu-meter-value${hasValue ? '' : ' hud-menu-placeholder'}`,
+            hasValue ? `${formatNumber(value)} / ${formatNumber(bar.max)}` : `— / ${formatNumber(bar.max)}`,
+        ));
+        if (bar.showDelta === true) {
+            const badge = makeDeltaBadge(delta);
+            if (badge) valueGroup.append(badge);
+        }
         head.append(
             make('span', 'hud-menu-meter-label', displayLabel),
-            make(
-                'span',
-                `hud-menu-meter-value${hasValue ? '' : ' hud-menu-placeholder'}`,
-                hasValue ? `${formatNumber(value)} / ${formatNumber(bar.max)}` : `— / ${formatNumber(bar.max)}`,
-            ),
+            valueGroup,
         );
 
         const span = bar.max - bar.min;
@@ -627,12 +706,19 @@ export function createHudUI(root, options = {}) {
 
         const bars = barsOf(tracker);
         const values = subject.values ?? {};
+        const subjectDelta = trackerDeltaOf(tracker)?.subjects?.[subject.key] ?? null;
         const { valueEl, scrollEl } = createCardValue();
         const barsEl = make('div', 'hud-menu-subject-bars');
         if (bars.length === 0) {
             barsEl.append(make('div', 'hud-menu-subject-empty-text', 'No bars configured.'));
         } else {
-            bars.forEach((bar, index) => barsEl.append(buildMeterRow(bar, values[bar.key], index === 0)));
+            bars.forEach((bar, index) => barsEl.append(buildMeterRow(
+                bar,
+                values[bar.key],
+                index === 0,
+                bar.label,
+                bar.showDelta === true ? subjectDelta?.[bar.key] : null,
+            )));
         }
         scrollEl.append(barsEl);
         card.append(valueEl);
@@ -1811,7 +1897,13 @@ export function createHudUI(root, options = {}) {
             makeMeterField('Max', maxInput),
             makeMeterField('Color', colorInput),
         );
-        row.append(head, grid);
+        const deltaLabel = make('label', 'hud-menu-check hud-menu-meter-delta');
+        const deltaInput = document.createElement('input');
+        deltaInput.type = 'checkbox';
+        deltaInput.className = 'hud-menu-meter-show-delta';
+        deltaInput.checked = bar.showDelta === true;
+        deltaLabel.append(deltaInput, document.createTextNode('Show change (↑/↓)'));
+        row.append(head, grid, deltaLabel);
         return row;
     }
 
@@ -1855,6 +1947,7 @@ export function createHudUI(root, options = {}) {
             const color = row.querySelector('.hud-menu-meter-color')?.value ?? METER_COLORS[index % METER_COLORS.length];
             const bar = { label, min, max, color };
             if (row.dataset.key) bar.key = row.dataset.key;
+            if (row.querySelector('.hud-menu-meter-show-delta')?.checked) bar.showDelta = true;
             bars.push(bar);
         }
         return { bars };
@@ -1928,7 +2021,13 @@ export function createHudUI(root, options = {}) {
         fileInput.className = 'hud-menu-field-file hud-menu-hidden';
         iconRow.append(preview, emojiInput, uploadBtn, removeIconBtn, fileInput);
 
-        row.append(head, iconRow);
+        const deltaLabel = make('label', 'hud-menu-check hud-menu-meter-delta');
+        const deltaInput = document.createElement('input');
+        deltaInput.type = 'checkbox';
+        deltaInput.className = 'hud-menu-meter-show-delta';
+        deltaInput.checked = field.showDelta === true;
+        deltaLabel.append(deltaInput, document.createTextNode('Show change (↑/↓)'));
+        row.append(head, iconRow, deltaLabel);
         updateFieldIconPreview(row);
         return row;
     }
@@ -1973,6 +2072,7 @@ export function createHudUI(root, options = {}) {
             };
             if (!emoji && iconState.pendingBase64) field.pendingBase64 = iconState.pendingBase64;
             if (row.dataset.key) field.key = row.dataset.key;
+            if (row.querySelector('.hud-menu-meter-show-delta')?.checked) field.showDelta = true;
             fields.push(field);
         });
         return { fields };
@@ -2907,6 +3007,8 @@ export function createHudUI(root, options = {}) {
         byId('hud_menu_tr_key').placeholder = 'auto';
         byId('hud_menu_tr_file').value = '';
         byId('hud_menu_tr_hscroll').checked = tracker?.hScroll === true;
+        const trackerDepth = Number(tracker?.deltaDepth);
+        byId('hud_menu_tr_delta_depth').value = String(Number.isFinite(trackerDepth) ? trackerDepth : DEFAULT_DELTA_DEPTH);
         setSelectedSeg('hud_menu_tr_icon_shape', sheet.iconShape);
 
         const trackerBars = tracker?.type === 'bar' ? barsOf(tracker) : [];
@@ -2980,6 +3082,17 @@ export function createHudUI(root, options = {}) {
         if (isKeyTaken(settings, key, currentSheet.trackerId)) {
             setSheetError(`Another tracker already uses the key "${key}". Choose a different key.`);
             return;
+        }
+
+        const deltaDepthRaw = byId('hud_menu_tr_delta_depth').value.trim();
+        let deltaDepth = DEFAULT_DELTA_DEPTH;
+        if (deltaDepthRaw !== '') {
+            const depthValue = Number(deltaDepthRaw);
+            if (!Number.isFinite(depthValue) || depthValue < MIN_DELTA_DEPTH || depthValue > MAX_DELTA_DEPTH) {
+                setSheetError(`Change scan depth must be a whole number from ${MIN_DELTA_DEPTH} to ${MAX_DELTA_DEPTH}.`);
+                return;
+            }
+            deltaDepth = Math.round(depthValue);
         }
 
         let fieldsData = [];
@@ -3191,6 +3304,7 @@ export function createHudUI(root, options = {}) {
             iconPath,
             iconShape: currentSheet.iconShape === 'circle' ? 'circle' : 'default',
             background: backgroundData,
+            deltaDepth,
             hScroll: Boolean(byId('hud_menu_tr_hscroll').checked),
         };
 

@@ -11,9 +11,11 @@ import {
     DEFAULT_BAR_COLOR,
     DEFAULT_BAR_MAX,
     DEFAULT_BAR_MIN,
+    DEFAULT_DELTA_DEPTH,
     DEFAULT_SETTINGS,
     LEGACY_DEFAULT_KEEP_REPLIES,
     MAX_BARS,
+    MAX_DELTA_DEPTH,
     MAX_EMOJI_LENGTH,
     MAX_FIELDS,
     MAX_GROUP_ITEMS,
@@ -25,6 +27,7 @@ import {
     MAX_SUBJECTS,
     MAX_TAB_NAME_LENGTH,
     METER_COLORS,
+    MIN_DELTA_DEPTH,
     MODULE_NAME,
     SUBJECT_SOURCES,
     TRACKER_TYPES,
@@ -195,13 +198,15 @@ function normalizeBarDef(raw, usedKeys, defaults) {
     let max = toFiniteNumber(data.max, defaults.max);
     if (max <= min) max = min + DEFAULT_BAR_MAX;
 
-    return {
+    const bar = {
         key,
         label,
         min,
         max,
         color: COLOR_PATTERN.test(data.color) ? data.color : defaults.color,
     };
+    if (data.showDelta === true) bar.showDelta = true;
+    return bar;
 }
 
 /**
@@ -367,12 +372,14 @@ export function normalizeTextFields(raw) {
             usedKeys.add(key);
             const emoji = typeof rawField.emoji === 'string' ? rawField.emoji.trim().slice(0, MAX_EMOJI_LENGTH) : '';
             const iconPath = typeof rawField.iconPath === 'string' ? rawField.iconPath : '';
-            fields.push({
+            const field = {
                 key,
                 label,
                 emoji,
                 iconPath: emoji ? '' : iconPath,
-            });
+            };
+            if (rawField.showDelta === true) field.showDelta = true;
+            fields.push(field);
             if (fields.length >= MAX_FIELDS) break;
         }
     }
@@ -453,6 +460,18 @@ export function normalizeTabBackground(raw) {
 }
 
 /**
+ * Normalizes the change-indicator scan depth of a tracker: number of latest AI replies
+ * compared (2 = newest reply vs the one before it).
+ * @param {any} raw
+ * @returns {number}
+ */
+export function normalizeDeltaDepth(raw) {
+    const num = typeof raw === 'number' ? raw : Number(raw);
+    if (!Number.isFinite(num)) return DEFAULT_DELTA_DEPTH;
+    return Math.min(MAX_DELTA_DEPTH, Math.max(MIN_DELTA_DEPTH, Math.round(num)));
+}
+
+/**
  * Normalizes one tracker object and returns the clean shape.
  * @param {object} raw
  * @param {Set<string>} usedIds
@@ -493,6 +512,7 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
         iconPath: typeof raw.iconPath === 'string' ? raw.iconPath : '',
         iconShape: raw.iconShape === 'circle' ? 'circle' : 'default',
         background: normalizeTrackerBackground(raw.background),
+        deltaDepth: normalizeDeltaDepth(raw.deltaDepth),
         hScroll: raw.hScroll === true,
         enabled: raw.enabled !== false,
     };

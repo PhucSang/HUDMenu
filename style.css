@@ -739,6 +739,84 @@
     overflow-wrap: anywhere;
 }
 
+/* Optional change indicator: green ↑ increase / red ↓ decrease plus the amount. */
+#hud_menu_root .hud-menu-delta {
+    display: inline-flex;
+    align-items: baseline;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+#hud_menu_root .hud-menu-delta.is-up {
+    color: #58c97a;
+}
+
+#hud_menu_root .hud-menu-delta.is-down {
+    color: #f06b6b;
+}
+
+#hud_menu_root .hud-menu-text-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-text-row .hud-menu-text {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-text-field-value-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-text-field-value-row .hud-menu-text-field-value {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-bar-value-group {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-bar-value-group .hud-menu-delta {
+    font-size: 15px;
+}
+
+#hud_menu_root .hud-menu-meter-value-group {
+    flex: none;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+}
+
+#hud_menu_root .hud-menu-meter.is-main .hud-menu-meter-value-group .hud-menu-delta {
+    font-size: 14px;
+}
+
+#hud_menu_root .hud-menu-hscroll .hud-menu-text-row,
+#hud_menu_root .hud-menu-hscroll .hud-menu-text-field-value-row {
+    flex-wrap: nowrap;
+}
+
+#hud_menu_root .hud-menu-meter-delta {
+    font-size: 12.5px;
+    opacity: 0.9;
+}
+
 #hud_menu_root .hud-menu-prose {
     font-size: 14px;
     line-height: 1.5;

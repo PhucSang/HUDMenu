@@ -1,5 +1,6 @@
 import { extractLastHudData } from './parser.js';
 import { cleanSubjectName, subjectNameKey } from './subjects.js';
+import { DEFAULT_DELTA_DEPTH, MAX_DELTA_DEPTH, MIN_DELTA_DEPTH } from './config.js';
 
 function toFiniteNumber(value) {
     if (typeof value === 'number') return Number.isFinite(value) ? value : null;
@@ -387,7 +388,7 @@ export function createEmptyState(trackers = []) {
             values[tracker.key] = null;
         }
     }
-    return { values, warnings: {}, lastReplyStatus: 'no_reply' };
+    return { values, warnings: {}, lastReplyStatus: 'no_reply', deltas: {} };
 }
 
 /**
@@ -402,7 +403,7 @@ export function createEmptyState(trackers = []) {
  * @param {object[]} trackers enabled trackers
  * @returns {{ values: Record<string, any>, warnings: Record<string, 'missing' | 'invalid'>, lastReplyStatus: 'no_reply' | 'none' | 'ok' | 'invalid' }}
  */
-export function computeState(chat, trackers) {
+function computeCoreState(chat, trackers) {
     const state = { values: {}, warnings: {}, lastReplyStatus: 'no_reply' };
     const list = Array.isArray(trackers) ? trackers : [];
 
@@ -624,5 +625,153 @@ export function computeState(chat, trackers) {
         if (allTextDone && allFieldsDone && allBarsDone && allGroupsDone) break;
     }
 
+    return state;
+}
+
+/* ---------- Change indicator (scan depth) ---------- */
+
+function numericDelta(current, previous) {
+    if (typeof current !== 'number' && typeof current !== 'string') return null;
+    if (typeof previous !== 'number' && typeof previous !== 'string') return null;
+    const cur = toFiniteNumber(current);
+    const prev = toFiniteNumber(previous);
+    if (cur === null || prev === null) return null;
+    const diff = cur - prev;
+    if (!Number.isFinite(diff)) return null;
+    return Math.round(diff * 1e6) / 1e6;
+}
+
+function textTrackerDelta(tracker, current, previous) {
+    const fields = fieldsOf(tracker);
+    if (fields.length > 1) {
+        const curFields = isPlainObject(current?.fields) ? current.fields : {};
+        const prevFields = isPlainObject(previous?.fields) ? previous.fields : {};
+        const out = {};
+        for (const field of fields) out[field.key] = numericDelta(curFields[field.key], prevFields[field.key]);
+        return { fields: out };
+    }
+    return { value: numericDelta(current, previous) };
+}
+
+function singleBarTrackerDelta(tracker, current, previous) {
+    const curBars = isPlainObject(current?.bars) ? current.bars : {};
+    const prevBars = isPlainObject(previous?.bars) ? previous.bars : {};
+    const out = {};
+    for (const bar of barsOf(tracker)) out[bar.key] = numericDelta(curBars[bar.key], prevBars[bar.key]);
+    return { bars: out };
+}
+
+function subjectBarTrackerDelta(tracker, current, previous) {
+    const previousByKey = new Map();
+    for (const subject of Array.isArray(previous?.subjects) ? previous.subjects : []) {
+        if (subject && typeof subject.key === 'string') previousByKey.set(subject.key, subject);
+    }
+    const out = {};
+    const bars = barsOf(tracker);
+    for (const subject of Array.isArray(current?.subjects) ? current.subjects : []) {
+        if (!subject || typeof subject.key !== 'string') continue;
+        const prev = previousByKey.get(subject.key);
+        const entry = {};
+        for (const bar of bars) entry[bar.key] = numericDelta(subject.values?.[bar.key], prev?.values?.[bar.key]);
+        out[subject.key] = entry;
+    }
+    return { subjects: out };
+}
+
+function groupTrackerDelta(tracker, current, previous) {
+    const curChildren = isPlainObject(current?.children) ? current.children : {};
+    const prevChildren = isPlainObject(previous?.children) ? previous.children : {};
+    const out = {};
+    for (const child of Array.isArray(tracker?.children) ? tracker.children : []) {
+        if (!child || typeof child.key !== 'string' || !child.key) continue;
+        const cur = curChildren[child.key];
+        const prev = prevChildren[child.key];
+        if (child.type === 'bar') {
+            const source = child.subject?.source ?? 'single';
+            out[child.key] = source === 'single'
+                ? singleBarTrackerDelta(child, cur, prev)
+                : subjectBarTrackerDelta(child, cur, prev);
+        } else {
+            out[child.key] = textTrackerDelta(child, cur, prev);
+        }
+    }
+    return { children: out };
+}
+
+function buildTrackerDelta(tracker, current, previous) {
+    if (tracker.type === 'group') return groupTrackerDelta(tracker, current, previous);
+    if (tracker.type === 'bar') {
+        const source = tracker.subject?.source ?? 'single';
+        return source === 'single'
+            ? singleBarTrackerDelta(tracker, current, previous)
+            : subjectBarTrackerDelta(tracker, current, previous);
+    }
+    return textTrackerDelta(tracker, current, previous);
+}
+
+function hasDeltaEnabled(tracker) {
+    const anyFlag = list => Array.isArray(list) && list.some(item => item && item.showDelta === true);
+    if (anyFlag(tracker?.fields) || anyFlag(tracker?.bars)) return true;
+    if (Array.isArray(tracker?.children)) {
+        return tracker.children.some(child => anyFlag(child?.fields) || anyFlag(child?.bars));
+    }
+    return false;
+}
+
+function deltaDepthOf(tracker) {
+    const num = Number(tracker?.deltaDepth);
+    if (!Number.isFinite(num)) return DEFAULT_DELTA_DEPTH;
+    return Math.min(MAX_DELTA_DEPTH, Math.max(MIN_DELTA_DEPTH, Math.round(num)));
+}
+
+/**
+ * Returns the chat prefix ending before the newest `removeCount` assistant replies.
+ * Returns null when the chat does not contain that many assistant replies.
+ */
+function chatBeforeNewestReplies(chat, removeCount) {
+    if (!Array.isArray(chat) || removeCount <= 0) return chat;
+    let remaining = removeCount;
+    for (let i = chat.length - 1; i >= 0; i--) {
+        if (!isAssistantReply(chat[i])) continue;
+        remaining--;
+        if (remaining === 0) return chat.slice(0, i);
+    }
+    return null;
+}
+
+/**
+ * Derives the current HUD values from the chat, plus optional change indicators.
+ *
+ * Deltas are only computed for trackers that have at least one field or bar with
+ * `showDelta: true`. The scan depth (2-50, default 2) is the number of latest AI replies
+ * compared: depth 2 compares the newest reply with the reply before it, depth 3 compares
+ * with the reply two replies back, and so on.
+ *
+ * @param {any[]} chat
+ * @param {object[]} trackers enabled trackers
+ * @returns {{ values: Record<string, any>, warnings: Record<string, 'missing' | 'invalid'>, lastReplyStatus: 'no_reply' | 'none' | 'ok' | 'invalid', deltas: Record<string, any> }}
+ */
+export function computeState(chat, trackers) {
+    const state = computeCoreState(chat, trackers);
+    state.deltas = {};
+    const list = Array.isArray(trackers) ? trackers : [];
+    const deltaTrackers = list.filter(tracker =>
+        tracker && typeof tracker.key === 'string' && hasDeltaEnabled(tracker));
+    if (!Array.isArray(chat) || deltaTrackers.length === 0) return state;
+
+    const baselineCache = new Map();
+    for (const tracker of deltaTrackers) {
+        const depth = deltaDepthOf(tracker);
+        const beforeChat = chatBeforeNewestReplies(chat, depth - 1);
+        if (!beforeChat) continue;
+        let baseline = baselineCache.get(depth);
+        if (!baseline) {
+            baseline = computeCoreState(beforeChat, deltaTrackers);
+            baselineCache.set(depth, baseline);
+        }
+        const current = state.values[tracker.key];
+        if (current === undefined) continue;
+        state.deltas[tracker.key] = buildTrackerDelta(tracker, current, baseline.values[tracker.key]);
+    }
     return state;
 }

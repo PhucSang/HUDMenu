@@ -46,6 +46,11 @@ export const MAX_SUBJECTS = 30;
 export const MAX_SUBJECT_NAME_LENGTH = 40;
 export const MAX_KEEP_REPLIES = 50;
 
+/** Limits for the optional change indicator scan depth (number of AI replies compared). */
+export const MIN_DELTA_DEPTH = 2;
+export const MAX_DELTA_DEPTH = 50;
+export const DEFAULT_DELTA_DEPTH = 2;
+
 /** Legacy subject trackers dropped subjects after this many replies; kept for migration only. */
 export const LEGACY_DEFAULT_KEEP_REPLIES = 3;
 

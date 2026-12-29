@@ -230,6 +230,12 @@
             </div>
 
             <div class="hud-menu-field">
+                <label for="hud_menu_tr_delta_depth">Change scan depth</label>
+                <input id="hud_menu_tr_delta_depth" type="number" min="2" max="50" step="1" inputmode="numeric" placeholder="2">
+                <div class="hud-menu-hint">How many recent AI replies the change indicator compares. 2 compares the newest reply with the reply before it; 3 compares with the reply two replies back. Tick “Show change (↑/↓)” on a field or bar to show a green ↑ or red ↓ with the amount.</div>
+            </div>
+
+            <div class="hud-menu-field">
                 <div class="hud-menu-label">Background image</div>
                 <div id="hud_menu_tr_bg_mode" class="hud-menu-seg" role="group" aria-label="Background image area">
                     <button type="button" class="hud-menu-seg-btn interactable" data-value="none">None</button>

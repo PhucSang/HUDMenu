@@ -51,6 +51,7 @@ A **tab** has a name, an optional emoji, and an optional background image (set i
 | Icon | Emoji, or an uploaded image. Uploading opens a crop box (square with rounded corners for the **Default** avatar style, or a circle for the **Circle** style) and stores the cropped 128×128 PNG in your SillyTavern user files (each field of a Text group, and each Text item field inside a Group, can also have its own icon) |
 | Horizontal scrollbar | Off by default — text wraps and bars fit inside the card. Tick **Horizontal scrollbar** to keep text lines and bars at their full width and scroll the card sideways |
 | Background image | Optional, with its own opacity slider: **None**, **Whole card** (one image behind the entire tracker card), or **Title & content** (one image for the tracker title bar and another for the content area, each with its own opacity) |
+| Change scan depth | 2–50 (default 2). How many recent AI replies the change indicator compares: 2 compares the newest reply with the one before it, 3 compares with the reply two replies back, and so on |
 
 Enable switches decide which trackers are actually sent to the AI; disabled ones stay configured but are excluded from the prompt and hidden from the HUD.
 
@@ -76,7 +77,7 @@ Trackers saved before text groups existed load as a one-field Text tracker (`Val
 
 A **Progress bar** tracker draws one or more bars. It can track a single thing (Hunger, Money, or a small group of stats like HP + MP) or many subjects (a *Bond Level* tracker where every character has a **Bond** bar plus **Spark** and **Grudge** bars):
 
-- **Bars**: add one or more bars; each has a label, min, max and color. The first bar is the main bar, extra bars are drawn under it.
+- **Bars**: add one or more bars; each has a label, min, max and color. The first bar is the main bar, extra bars are drawn under it. Tick **Show change (↑/↓)** on any bar or text field to display how much that value changed since an earlier AI reply (see [Change indicators](#change-indicators)).
 - **Subjects**:
   - *Single*: no subjects — one value (or one object of bars when there are several bars) for the whole tracker. The AI returns a plain number for a one-bar tracker, or an object keyed by bar keys for a multi-bar tracker.
   - *Fixed names*: type the list (e.g. `Max, Laura, Sam`). Only those subjects are tracked and they are always listed, in that order, even before the AI reports them (bars show `—`).
@@ -128,6 +129,16 @@ The group is stored under its own JSON key as an object keyed by the item keys. 
 The AI is told the key, type and range of every item, and the group prompt explains the rules. Missing or invalid items keep their previous value independently and the group card shows a warning, just like other trackers.
 
 Older settings are migrated automatically: `number` with display *value*, `text` and `prose` become **Text**; `number` with display *bar* and `subject` trackers become **Progress bar**. Units are not a separate field anymore — include them in the prompt or as part of the text value.
+
+### Change indicators
+
+Any text field or progress bar can show how much its numeric value changed since an earlier AI reply — a green **↑ +N** when it went up and a red **↓ -N** when it went down. It's purely visual and doesn't change the prompt or what the AI sends.
+
+- Tick **Show change (↑/↓)** in the tracker editor on the text field or bar you want to watch (in a text group, on each field row; in a group tracker, on each text field or bar of an item). The setting is stored per field/bar, so you can mix and match in the same card.
+- Set the tracker's **Change scan depth** (2–50, default 2) to choose how far back to compare: depth 2 compares the newest AI reply with the reply before it, depth 3 compares with the reply two replies back, and so on. Each tracker has its own depth.
+- The change is calculated locally from the parsed HUD values in your chat: the HUD builds the value it would show for the chat stopped before the newest reply (or replies) and subtracts it from the current value.
+- The badge only appears when the value is numeric and actually changed — unchanged values, non-numeric text and replies that are too old or missing are left blank.
+- If the newest reply didn't include the tracker and it fell back to an earlier value, the change shows 0 (no badge).
 
 ### Customizing the layout
 
