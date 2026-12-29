@@ -57,6 +57,12 @@ export function defaultSize(tracker, width = REFERENCE_LAYOUT_WIDTH) {
         const rows = Math.max(2, Math.min(6, Math.ceil(items / 2) + 1));
         return { w: full, h: rowsToPx(rows) };
     }
+    if (tracker?.type === 'list') {
+        // Summary lists start full width with room for a few collapsed entries.
+        const fields = Math.max(1, Number(tracker.fieldCount) || 2);
+        const rows = Math.max(3, Math.min(6, Math.ceil(fields / 2) + 2));
+        return { w: full, h: rowsToPx(rows) };
+    }
     if (tracker?.type === 'bar') {
         const bars = Math.max(1, Number(tracker.barCount) || 1);
         const rows = 2 + Math.ceil(Math.max(0, bars - 3) / 2);

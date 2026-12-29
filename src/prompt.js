@@ -7,6 +7,10 @@ function oneLine(text) {
         .trim();
 }
 
+function isPlainObject(value) {
+    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
 function formatBound(value) {
     if (!Number.isFinite(value)) return '?';
     return Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100);
@@ -28,6 +32,12 @@ function fieldsOf(tracker) {
     return list.length > 0 ? list : [{ key: 'value', label: 'Value' }];
 }
 
+function listFieldsOf(tracker) {
+    const list = (Array.isArray(tracker?.fields) ? tracker.fields : [])
+        .filter(field => field && typeof field === 'object' && typeof field.key === 'string' && field.key);
+    return list.length > 0 ? list : [{ key: 'title', label: 'Title' }, { key: 'detail', label: 'Detail' }];
+}
+
 function childrenOf(tracker) {
     return (Array.isArray(tracker?.children) ? tracker.children : [])
         .filter(child => child && typeof child === 'object' && typeof child.key === 'string' && child.key);
@@ -37,6 +47,10 @@ function describeKind(tracker) {
     if (tracker.type === 'group') {
         const count = childrenOf(tracker).length;
         return `group, ${count} item${count === 1 ? '' : 's'}`;
+    }
+    if (tracker.type === 'list') {
+        const count = listFieldsOf(tracker).length;
+        return `list, ${count} field${count === 1 ? '' : 's'}`;
     }
     if (tracker.type === 'bar') return 'progress bar';
     const count = fieldsOf(tracker).length;
@@ -72,6 +86,11 @@ function skeletonValue(tracker) {
         const sample = {};
         for (const child of childrenOf(tracker)) sample[child.key] = childSkeleton(child);
         return sample;
+    }
+    if (tracker.type === 'list') {
+        const sample = {};
+        for (const field of listFieldsOf(tracker)) sample[field.key] = '';
+        return [sample];
     }
     if (tracker.type !== 'bar') {
         const fields = fieldsOf(tracker);
@@ -123,6 +142,17 @@ function describeTextFields(tracker) {
         .map(field => `"${field.key}" (${oneLine(field.label) || field.key})`)
         .join(', ');
     return [`  - Fields of "${tracker.key}": ${list}. Output an object of strings using these field keys.`];
+}
+
+function describeList(tracker) {
+    const fields = listFieldsOf(tracker);
+    const list = fields
+        .map((field, index) => `"${field.key}" (${oneLine(field.label) || field.key}${index === 0 ? ', shown as the entry title' : ''})`)
+        .join(', ');
+    return [
+        `  - Entries of "${tracker.key}": a JSON array with one object per entry, using these field keys: ${list}. Each field is a string of any length (use \\n for line breaks). Output [] when there are no entries.`,
+        '    Repeat every entry that is still relevant, update the entries that changed, add new ones and remove finished ones.',
+    ];
 }
 
 function describeGroup(tracker) {
@@ -221,7 +251,28 @@ function currentChildValue(child, value) {
     return value !== null && value !== undefined ? value : undefined;
 }
 
+function currentListValue(tracker, value) {
+    const entries = Array.isArray(value?.entries) ? value.entries : [];
+    const fields = listFieldsOf(tracker);
+    const list = [];
+    for (const entry of entries) {
+        if (!isPlainObject(entry)) continue;
+        const map = {};
+        let hasAny = false;
+        for (const field of fields) {
+            const text = entry[field.key];
+            if (typeof text === 'string' && text !== '') {
+                map[field.key] = text;
+                hasAny = true;
+            }
+        }
+        if (hasAny) list.push(map);
+    }
+    return list.length > 0 ? list : undefined;
+}
+
 function currentValueOf(tracker, value) {
+    if (tracker.type === 'list') return currentListValue(tracker, value);
     if (tracker.type === 'group') {
         const childValues = value?.children && typeof value.children === 'object' ? value.children : {};
         const map = {};
@@ -290,6 +341,7 @@ export function buildHudPrompt(trackers, values) {
     lines.push('- Progress-bar keys with no subjects: a plain JSON number for a one-bar tracker, or an object of plain JSON numbers keyed by the bar keys listed below for a multi-bar tracker.');
     lines.push('- Progress-bar keys with subjects: an object whose keys are subject names; each subject value is an object of plain JSON numbers using the bar keys listed for that tracker.');
     lines.push('- Group keys: an object using the item keys listed for that group; each item value is a string, number or object as described for that item.');
+    lines.push('- List keys: a JSON array of objects using the field keys listed below; the first field is the entry title and the rest are details. Output [] when there are no entries.');
     lines.push('- Keep the JSON valid: double quotes, no comments, no trailing commas.');
     lines.push('- Start each block from the Current values below. Carry them forward: keep every value that the latest events do not change, and never reset or reroll a value unless the story requires it.');
     lines.push('- When a tracker\'s instructions involve a calculation (e.g. adding or subtracting when another value reaches a threshold), calculate it from the Current values.');
@@ -309,6 +361,7 @@ export function buildHudPrompt(trackers, values) {
         const prompt = oneLine(tracker.prompt) || label;
         lines.push(`- "${tracker.key}" | ${label} (${describeKind(tracker)}): ${prompt}`);
         if (tracker.type === 'group') lines.push(...describeGroup(tracker));
+        else if (tracker.type === 'list') lines.push(...describeList(tracker));
         else if (tracker.type === 'bar') lines.push(...describeBars(tracker));
         else lines.push(...describeTextFields(tracker));
     }

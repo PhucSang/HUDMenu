@@ -22,7 +22,7 @@ export const EXTENSION_PATH = 'third-party/HUDMenu';
 /** Template id passed to renderExtensionTemplateAsync(). */
 export const TEMPLATE_ID = 'templates/hud';
 
-export const TRACKER_TYPES = Object.freeze(['text', 'bar', 'group']);
+export const TRACKER_TYPES = Object.freeze(['text', 'bar', 'group', 'list']);
 
 /** How uploaded tracker icons are framed on the HUD. */
 export const ICON_SHAPES = Object.freeze(['default', 'circle']);
@@ -41,7 +41,14 @@ export const METER_COLORS = Object.freeze(['#4caf6e', '#e88b3a', '#4f8ff7', '#e0
 
 export const MAX_BARS = 9;
 export const MAX_FIELDS = 12;
+export const MAX_LIST_ENTRIES = 50;
 export const MAX_GROUP_ITEMS = 20;
+
+/** Default fields of a new List tracker: the first field is the summary title, the rest expand. */
+export const DEFAULT_LIST_FIELDS = Object.freeze([
+    Object.freeze({ key: 'title', label: 'Title' }),
+    Object.freeze({ key: 'detail', label: 'Detail' }),
+]);
 export const MAX_SUBJECTS = 30;
 export const MAX_SUBJECT_NAME_LENGTH = 40;
 export const MAX_KEEP_REPLIES = 50;

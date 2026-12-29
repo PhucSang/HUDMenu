@@ -157,6 +157,7 @@
                 <div class="hud-menu-label">Data type</div>
                 <div id="hud_menu_tr_type" class="hud-menu-seg" role="group" aria-label="Data type">
                     <button type="button" class="hud-menu-seg-btn interactable" data-value="text">Text</button>
+                    <button type="button" class="hud-menu-seg-btn interactable" data-value="list">List</button>
                     <button type="button" class="hud-menu-seg-btn interactable" data-value="bar">Progress bar</button>
                     <button type="button" class="hud-menu-seg-btn interactable" data-value="group">Group</button>
                 </div>
@@ -170,6 +171,16 @@
                         <i class="fa-solid fa-plus" aria-hidden="true"></i> Add field
                     </button>
                     <div class="hud-menu-hint">One field is shown as plain text. Two or more fields become labeled rows inside the same card, and each field can have its own icon.</div>
+                </div>
+            </div>
+            <div id="hud_menu_tr_list_opts" class="hud-menu-hidden">
+                <div class="hud-menu-field">
+                    <div class="hud-menu-label">Entry fields</div>
+                    <div id="hud_menu_tr_list_fields" class="hud-menu-meter-list"></div>
+                    <button id="hud_menu_tr_list_add_field" class="hud-menu-btn interactable" type="button">
+                        <i class="fa-solid fa-plus" aria-hidden="true"></i> Add field
+                    </button>
+                    <div class="hud-menu-hint">Each entry is a summary row with a title; tapping the title expands the remaining fields. The first field is the title, the rest are the details. The AI returns a JSON array with one object per entry using these field keys.</div>
                 </div>
             </div>
             <div id="hud_menu_tr_bar_opts" class="hud-menu-hidden">
@@ -229,7 +240,7 @@
                 <div class="hud-menu-hint">Off by default: text wraps and bars fit inside the card. Turn on to keep lines and bars at full width with sideways scrolling.</div>
             </div>
 
-            <div class="hud-menu-field">
+            <div id="hud_menu_tr_delta_depth_field" class="hud-menu-field">
                 <label for="hud_menu_tr_delta_depth">Change scan depth</label>
                 <input id="hud_menu_tr_delta_depth" type="number" min="2" max="50" step="1" inputmode="numeric" placeholder="2">
                 <div class="hud-menu-hint">How many recent AI replies the change indicator compares. 2 compares the newest reply with the reply before it; 3 compares with the reply two replies back. Tick “Show change (↑/↓)” on a field or bar to show a green ↑ or red ↓ with the amount.</div>

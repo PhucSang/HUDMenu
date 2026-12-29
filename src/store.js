@@ -12,6 +12,7 @@ import {
     DEFAULT_BAR_MAX,
     DEFAULT_BAR_MIN,
     DEFAULT_DELTA_DEPTH,
+    DEFAULT_LIST_FIELDS,
     DEFAULT_SETTINGS,
     LEGACY_DEFAULT_KEEP_REPLIES,
     MAX_BARS,
@@ -350,20 +351,12 @@ export function normalizeSubjectConfig(raw, type = 'bar') {
     };
 }
 
-/**
- * Normalizes the fields of a text tracker. A text tracker with one field writes a plain
- * string to the JSON block; with two or more fields it writes an object keyed by field keys.
- * Trackers from older versions (no `fields`) become one field named "Value".
- * @param {any} raw
- * @returns {{ key: string, label: string }[]}
- */
-export function normalizeTextFields(raw) {
-    const data = raw && typeof raw === 'object' ? raw : {};
+function normalizeFieldDefs(rawFields, fallbackDefs, allowShowDelta = true) {
     const usedKeys = new Set();
     const fields = [];
 
-    if (Array.isArray(data.fields)) {
-        for (const [index, rawField] of data.fields.entries()) {
+    if (Array.isArray(rawFields)) {
+        for (const rawField of rawFields) {
             if (!rawField || typeof rawField !== 'object' || Array.isArray(rawField)) continue;
             const rawLabel = typeof rawField.label === 'string' ? rawField.label.trim() : '';
             const label = (rawLabel || (fields.length === 0 ? 'Value' : `Field ${fields.length + 1}`)).slice(0, MAX_LABEL_LENGTH);
@@ -378,14 +371,39 @@ export function normalizeTextFields(raw) {
                 emoji,
                 iconPath: emoji ? '' : iconPath,
             };
-            if (rawField.showDelta === true) field.showDelta = true;
+            if (allowShowDelta && rawField.showDelta === true) field.showDelta = true;
             fields.push(field);
             if (fields.length >= MAX_FIELDS) break;
         }
     }
 
-    if (fields.length === 0) return [{ key: 'value', label: 'Value', emoji: '', iconPath: '' }];
+    if (fields.length === 0) {
+        return fallbackDefs.map(def => ({ key: def.key, label: def.label, emoji: '', iconPath: '' }));
+    }
     return fields;
+}
+
+/**
+ * Normalizes the fields of a text tracker. A text tracker with one field writes a plain
+ * string to the JSON block; with two or more fields it writes an object keyed by field keys.
+ * Trackers from older versions (no `fields`) become one field named "Value".
+ * @param {any} raw
+ * @returns {{ key: string, label: string }[]}
+ */
+export function normalizeTextFields(raw) {
+    const data = raw && typeof raw === 'object' ? raw : {};
+    return normalizeFieldDefs(data.fields, [{ key: 'value', label: 'Value' }], true);
+}
+
+/**
+ * Normalizes the entry fields of a List tracker. The first field is shown as the summary
+ * title and the remaining fields expand under it. A list without fields gets Title + Detail.
+ * @param {any} raw
+ * @returns {{ key: string, label: string, emoji: string, iconPath: string, showDelta?: boolean }[]}
+ */
+export function normalizeListFields(raw) {
+    const data = raw && typeof raw === 'object' ? raw : {};
+    return normalizeFieldDefs(data.fields, DEFAULT_LIST_FIELDS, false);
 }
 
 /**
@@ -486,9 +504,10 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
         ? raw.label.trim().slice(0, MAX_LABEL_LENGTH)
         : 'Tracker';
 
-    /** @type {'text' | 'bar' | 'group'} */
+    /** @type {'text' | 'bar' | 'group' | 'list'} */
     let type;
     if (raw.type === 'group') type = 'group';
+    else if (raw.type === 'list') type = 'list';
     else if (raw.type === 'bar' || raw.type === 'subject') type = 'bar';
     else if (raw.type === 'number') type = raw.display === 'bar' ? 'bar' : 'text';
     else type = 'text';
@@ -504,7 +523,7 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
         label,
         prompt: typeof raw.prompt === 'string' ? raw.prompt.slice(0, MAX_PROMPT_LENGTH) : '',
         type,
-        fields: type === 'text' ? normalizeTextFields(raw) : [],
+        fields: type === 'text' ? normalizeTextFields(raw) : type === 'list' ? normalizeListFields(raw) : [],
         bars: type === 'bar' ? normalizeBars(raw) : [],
         subject: normalizeSubjectConfig(raw, type),
         children: type === 'group' ? normalizeGroupChildren(raw.children) : [],

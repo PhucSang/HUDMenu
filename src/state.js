@@ -1,6 +1,6 @@
 import { extractLastHudData } from './parser.js';
 import { cleanSubjectName, subjectNameKey } from './subjects.js';
-import { DEFAULT_DELTA_DEPTH, MAX_DELTA_DEPTH, MIN_DELTA_DEPTH } from './config.js';
+import { DEFAULT_DELTA_DEPTH, MAX_DELTA_DEPTH, MAX_LIST_ENTRIES, MIN_DELTA_DEPTH } from './config.js';
 
 function toFiniteNumber(value) {
     if (typeof value === 'number') return Number.isFinite(value) ? value : null;
@@ -35,6 +35,180 @@ function fieldsOf(tracker) {
 
 function isTextFieldGroup(tracker) {
     return fieldsOf(tracker).length > 1;
+}
+
+/* ---------- List trackers ---------- */
+
+const FALLBACK_LIST_FIELDS = Object.freeze([
+    Object.freeze({ key: 'title', label: 'Title' }),
+    Object.freeze({ key: 'detail', label: 'Detail' }),
+]);
+const LIST_TITLE_ALIASES = Object.freeze(['title', 'name', 'label', 'quest', 'heading', 'summary', 'subject']);
+const LIST_DETAIL_ALIASES = Object.freeze(['detail', 'details', 'description', 'desc', 'content', 'text', 'body', 'info', 'notes']);
+
+function listFieldsOf(tracker) {
+    const list = (Array.isArray(tracker?.fields) ? tracker.fields : [])
+        .filter(field => field && typeof field === 'object' && typeof field.key === 'string' && field.key);
+    return list.length > 0 ? list : FALLBACK_LIST_FIELDS;
+}
+
+function entryText(raw) {
+    if (typeof raw === 'string') return raw;
+    if (typeof raw === 'number' || typeof raw === 'boolean') return String(raw);
+    if (Array.isArray(raw)) return raw.map(entryText).filter(part => part !== '').join('\n');
+    if (isPlainObject(raw)) {
+        try {
+            return JSON.stringify(raw);
+        } catch {
+            return '';
+        }
+    }
+    return '';
+}
+
+/**
+ * Reads one list entry object using the configured fields. Exact field keys win, then common
+ * aliases (title/name/description/content...), then any leftover values in object order.
+ * @param {{ key: string, label?: string }[]} fields
+ * @param {Record<string, any>} raw
+ * @param {{ skipFirstField?: boolean }} [options]
+ */
+function listEntryFromObject(fields, raw, options = {}) {
+    const entry = {};
+    const used = new Set();
+    const keys = Object.keys(raw);
+
+    for (const field of fields) {
+        const wanted = field.key.toLowerCase();
+        const key = keys.find(candidate => !used.has(candidate) && candidate.toLowerCase() === wanted);
+        if (key !== undefined) {
+            entry[field.key] = entryText(raw[key]);
+            used.add(key);
+        }
+    }
+
+    for (const [index, field] of fields.entries()) {
+        if (Object.hasOwn(entry, field.key)) continue;
+        const aliases = index === 0 ? LIST_TITLE_ALIASES : LIST_DETAIL_ALIASES;
+        const labelAlias = String(field.label ?? '').trim().toLowerCase();
+        const candidates = [...new Set([labelAlias, field.key.toLowerCase(), ...aliases])].filter(Boolean);
+        for (const alias of candidates) {
+            const key = keys.find(candidate => !used.has(candidate) && candidate.toLowerCase() === alias);
+            if (key !== undefined) {
+                entry[field.key] = entryText(raw[key]);
+                used.add(key);
+                break;
+            }
+        }
+    }
+
+    // Values under unknown keys fill the remaining fields in object order.
+    const leftovers = keys.filter(candidate => !used.has(candidate));
+    const positionalFields = options.skipFirstField ? fields.slice(1) : fields;
+    for (const field of positionalFields) {
+        if (Object.hasOwn(entry, field.key)) continue;
+        while (leftovers.length > 0) {
+            const key = leftovers.shift();
+            const text = entryText(raw[key]);
+            if (text.trim() === '') continue;
+            entry[field.key] = text;
+            break;
+        }
+    }
+
+    for (const field of fields) {
+        if (!Object.hasOwn(entry, field.key)) entry[field.key] = '';
+    }
+    return entry;
+}
+
+/**
+ * Converts a raw JSON value into the entry list of a List tracker.
+ * Accepts an array of objects/strings, an object keyed by entry title, a single entry
+ * object, or a plain string, so common AI deviations still become usable entries.
+ * @param {object} tracker
+ * @param {any} raw
+ * @returns {{ ok: boolean, entries: Record<string, string>[] }}
+ */
+export function normalizeListEntries(tracker, raw) {
+    const fields = listFieldsOf(tracker);
+    const startKey = fields[0].key;
+    const emptyEntry = () => {
+        const entry = {};
+        for (const field of fields) entry[field.key] = '';
+        return entry;
+    };
+    const hasContent = entry => fields.some(field => typeof entry[field.key] === 'string' && entry[field.key].trim() !== '');
+
+    if (Array.isArray(raw)) {
+        const entries = [];
+        for (const item of raw) {
+            let entry = null;
+            if (isPlainObject(item)) entry = listEntryFromObject(fields, item);
+            else if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') {
+                const text = entryText(item).trim();
+                if (text !== '') {
+                    entry = emptyEntry();
+                    entry[startKey] = text;
+                }
+            }
+            if (entry && hasContent(entry)) entries.push(entry);
+            if (entries.length >= MAX_LIST_ENTRIES) break;
+        }
+        if (raw.length === 0 || entries.length > 0) return { ok: true, entries };
+        return { ok: false, entries: [] };
+    }
+
+    if (isPlainObject(raw)) {
+        const keys = Object.keys(raw);
+        if (keys.length === 0) return { ok: true, entries: [] };
+
+        const entryKeys = new Set([
+            ...fields.map(field => field.key.toLowerCase()),
+            ...fields.map(field => String(field.label ?? '').trim().toLowerCase()),
+            ...LIST_TITLE_ALIASES,
+            ...LIST_DETAIL_ALIASES,
+        ].filter(Boolean));
+        const hasScalar = keys.some(key => {
+            const value = raw[key];
+            return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
+        });
+        const looksLikeEntry = hasScalar && keys.some(key => entryKeys.has(key.toLowerCase()));
+        if (looksLikeEntry) {
+            const entry = listEntryFromObject(fields, raw);
+            return hasContent(entry) ? { ok: true, entries: [entry] } : { ok: false, entries: [] };
+        }
+
+        // Object keyed by entry title: {"Quest A": "details"} or {"Quest A": {detail: "..."}}.
+        const entries = [];
+        for (const [rawTitle, rawValue] of Object.entries(raw)) {
+            const title = rawTitle.trim();
+            if (!title) continue;
+            const entry = emptyEntry();
+            entry[startKey] = title;
+            if (typeof rawValue === 'string' || typeof rawValue === 'number' || typeof rawValue === 'boolean') {
+                if (fields.length > 1) entry[fields[1].key] = entryText(rawValue);
+            } else if (isPlainObject(rawValue)) {
+                const parsed = listEntryFromObject(fields, rawValue, { skipFirstField: true });
+                for (const field of fields.slice(1)) entry[field.key] = parsed[field.key] ?? '';
+            } else if (Array.isArray(rawValue)) {
+                if (fields.length > 1) entry[fields[1].key] = entryText(rawValue);
+            }
+            entries.push(entry);
+            if (entries.length >= MAX_LIST_ENTRIES) break;
+        }
+        return entries.length > 0 ? { ok: true, entries } : { ok: false, entries: [] };
+    }
+
+    if (typeof raw === 'string') {
+        const text = raw.trim();
+        if (!text) return { ok: true, entries: [] };
+        const entry = emptyEntry();
+        entry[startKey] = text;
+        return { ok: true, entries: [entry] };
+    }
+
+    return { ok: false, entries: [] };
 }
 
 function emptyBarValues(keys) {
@@ -255,6 +429,17 @@ function textGroupIssue(parsed, tracker) {
     return textGroupValueIssue(parsed.data[tracker.key], tracker);
 }
 
+function listValueIssue(raw, tracker) {
+    return normalizeListEntries(tracker, raw).ok ? null : 'invalid';
+}
+
+function listIssue(parsed, tracker) {
+    if (parsed.status === 'invalid') return 'invalid';
+    if (parsed.status !== 'ok') return 'missing';
+    if (!Object.hasOwn(parsed.data, tracker.key)) return 'missing';
+    return listValueIssue(parsed.data[tracker.key], tracker);
+}
+
 function singleBarIssue(parsed, tracker) {
     if (parsed.status === 'invalid') return 'invalid';
     if (parsed.status !== 'ok') return 'missing';
@@ -382,6 +567,8 @@ export function createEmptyState(trackers = []) {
         } else if (tracker.type === 'bar') {
             const source = tracker.subject?.source ?? 'single';
             values[tracker.key] = source === 'single' ? emptySingleBarState(tracker) : emptySubjectState(tracker);
+        } else if (tracker.type === 'list') {
+            values[tracker.key] = { entries: [] };
         } else if (isTextFieldGroup(tracker)) {
             values[tracker.key] = { fields: emptyBarValues(fieldsOf(tracker).map(field => field.key)) };
         } else {
@@ -409,6 +596,7 @@ function computeCoreState(chat, trackers) {
 
     const textTrackers = [];
     const textGroupTrackers = [];
+    const listTrackers = [];
     const singleBarTrackers = [];
     const subjectBarTrackers = [];
     const groupTrackers = [];
@@ -431,6 +619,9 @@ function computeCoreState(chat, trackers) {
                 subjectBarTrackers.push(tracker);
                 state.values[tracker.key] = emptySubjectState(tracker);
             }
+        } else if (tracker.type === 'list') {
+            listTrackers.push(tracker);
+            state.values[tracker.key] = { entries: [] };
         } else if (isTextFieldGroup(tracker)) {
             textGroupTrackers.push(tracker);
             state.values[tracker.key] = { fields: emptyBarValues(fieldsOf(tracker).map(field => field.key)) };
@@ -462,6 +653,10 @@ function computeCoreState(chat, trackers) {
         const issue = textGroupIssue(newestParsed, tracker);
         if (issue) state.warnings[tracker.key] = issue;
     }
+    for (const tracker of listTrackers) {
+        const issue = listIssue(newestParsed, tracker);
+        if (issue) state.warnings[tracker.key] = issue;
+    }
     for (const tracker of singleBarTrackers) {
         const issue = singleBarIssue(newestParsed, tracker);
         if (issue) state.warnings[tracker.key] = issue;
@@ -485,10 +680,11 @@ function computeCoreState(chat, trackers) {
         }
     }
 
-    if (textTrackers.length === 0 && textGroupTrackers.length === 0 && singleBarTrackers.length === 0 && groupResolvers.length === 0) return state;
+    if (textTrackers.length === 0 && textGroupTrackers.length === 0 && listTrackers.length === 0 && singleBarTrackers.length === 0 && groupResolvers.length === 0) return state;
 
     const resolvedText = new Set();
     const resolvedFields = new Map(textGroupTrackers.map(tracker => [tracker.key, new Set()]));
+    const resolvedLists = new Set();
     const resolvedBars = new Map(singleBarTrackers.map(tracker => [tracker.key, new Set()]));
 
     for (let i = chat.length - 1; i >= 0; i--) {
@@ -521,6 +717,16 @@ function computeCoreState(chat, trackers) {
                     values[field.key] = result.value;
                     done.add(field.key);
                 }
+            }
+        }
+
+        for (const tracker of listTrackers) {
+            if (resolvedLists.has(tracker.key)) continue;
+            if (!Object.hasOwn(data, tracker.key)) continue;
+            const result = normalizeListEntries(tracker, data[tracker.key]);
+            if (result.ok) {
+                state.values[tracker.key] = { entries: result.entries };
+                resolvedLists.add(tracker.key);
             }
         }
 
@@ -611,6 +817,7 @@ function computeCoreState(chat, trackers) {
             const done = resolvedFields.get(tracker.key);
             return fieldsOf(tracker).every(field => done?.has(field.key));
         });
+        const allListsDone = listTrackers.every(tracker => resolvedLists.has(tracker.key));
         const allBarsDone = singleBarTrackers.every(tracker => {
             const done = resolvedBars.get(tracker.key);
             return barsOf(tracker).every(bar => done?.has(bar.key));
@@ -622,7 +829,7 @@ function computeCoreState(chat, trackers) {
             }
             return resolver.bars.every(bar => resolver.done.has(bar.key));
         });
-        if (allTextDone && allFieldsDone && allBarsDone && allGroupsDone) break;
+        if (allTextDone && allFieldsDone && allListsDone && allBarsDone && allGroupsDone) break;
     }
 
     return state;
@@ -710,6 +917,7 @@ function buildTrackerDelta(tracker, current, previous) {
 }
 
 function hasDeltaEnabled(tracker) {
+    if (tracker?.type === 'list') return false;
     const anyFlag = list => Array.isArray(list) && list.some(item => item && item.showDelta === true);
     if (anyFlag(tracker?.fields) || anyFlag(tracker?.bars)) return true;
     if (Array.isArray(tracker?.children)) {
