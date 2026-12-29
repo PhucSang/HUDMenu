@@ -1,4 +1,4 @@
-import { ICON_FILE_PREFIX, MAX_ICON_SIZE, MODULE_NAME } from './config.js';
+import { ICON_FILE_PREFIX, MAX_BACKGROUND_SIZE, MAX_ICON_SIZE, MODULE_NAME } from './config.js';
 
 /** Upper bound for the crop zoom slider/pinch relative to the "cover the box" scale. */
 export const ICON_CROP_MAX_ZOOM = 3;
@@ -137,6 +137,41 @@ export async function prepareIconFile(file) {
         if (!ctx) throw new Error('Canvas is not available.');
         ctx.clearRect(0, 0, targetWidth, targetHeight);
         ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+        const dataUrl = canvas.toDataURL('image/png');
+        const base64 = dataUrl.split(',')[1] ?? '';
+        if (!base64) throw new Error('Could not convert the image.');
+        return { base64, dataUrl };
+    } finally {
+        source.revoke();
+    }
+}
+
+/**
+ * Reads an image file, downscales it to fit within MAX_BACKGROUND_SIZE and returns it as
+ * PNG base64 data plus a data URL for previewing. Backgrounds are not cropped; CSS covers
+ * the card/tab area with the image.
+ * @param {File} file
+ * @returns {Promise<{ base64: string, dataUrl: string }>}
+ */
+export async function prepareBackgroundFile(file) {
+    const source = await openIconImage(file);
+    try {
+        const width = source.width;
+        const height = source.height;
+        const scale = Math.min(1, MAX_BACKGROUND_SIZE / Math.max(width, height));
+        const targetWidth = Math.max(1, Math.round(width * scale));
+        const targetHeight = Math.max(1, Math.round(height * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas is not available.');
+        ctx.clearRect(0, 0, targetWidth, targetHeight);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(source.img, 0, 0, targetWidth, targetHeight);
 
         const dataUrl = canvas.toDataURL('image/png');
         const base64 = dataUrl.split(',')[1] ?? '';

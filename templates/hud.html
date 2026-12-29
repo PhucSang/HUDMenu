@@ -96,6 +96,27 @@
                         <label for="hud_menu_tab_icon">Tab icon (emoji, optional)</label>
                         <input id="hud_menu_tab_icon" type="text" maxlength="8" autocomplete="off" placeholder="e.g. ❤️">
                     </div>
+                    <div class="hud-menu-field">
+                        <div class="hud-menu-label">Background image</div>
+                        <div id="hud_menu_tab_bg_controls" class="hud-menu-bg-controls">
+                            <div class="hud-menu-bg-slot" data-bg-slot="tab">
+                                <div class="hud-menu-bg-slot-row">
+                                    <div class="hud-menu-bg-preview"><img class="hud-menu-bg-preview-img hud-menu-hidden" alt=""><span class="hud-menu-bg-preview-empty"><i class="fa-solid fa-image" aria-hidden="true"></i></span></div>
+                                    <div class="hud-menu-bg-actions">
+                                        <button class="hud-menu-btn hud-menu-bg-upload interactable" type="button"><i class="fa-solid fa-upload" aria-hidden="true"></i> Upload</button>
+                                        <button class="hud-menu-btn hud-menu-bg-remove interactable hud-menu-hidden" type="button">Remove</button>
+                                    </div>
+                                </div>
+                                <label class="hud-menu-bg-opacity">
+                                    <span>Opacity</span>
+                                    <input class="hud-menu-bg-opacity-input" type="range" min="0" max="100" step="1" value="40" aria-label="Tab background opacity">
+                                    <span class="hud-menu-bg-opacity-value">40%</span>
+                                </label>
+                                <input class="hud-menu-bg-file hud-menu-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif">
+                            </div>
+                        </div>
+                        <div class="hud-menu-hint">Shown behind this tab's name and icon. Lower the opacity if the label is hard to read.</div>
+                    </div>
                     <div id="hud_menu_tab_error" class="hud-menu-error hud-menu-hidden"></div>
                     <div class="hud-menu-row">
                         <button id="hud_menu_tab_save" class="hud-menu-btn hud-menu-btn-primary interactable" type="button">Save</button>
@@ -206,6 +227,70 @@
                     <span>Horizontal scrollbar</span>
                 </label>
                 <div class="hud-menu-hint">Off by default: text wraps and bars fit inside the card. Turn on to keep lines and bars at full width with sideways scrolling.</div>
+            </div>
+
+            <div class="hud-menu-field">
+                <div class="hud-menu-label">Background image</div>
+                <div id="hud_menu_tr_bg_mode" class="hud-menu-seg" role="group" aria-label="Background image area">
+                    <button type="button" class="hud-menu-seg-btn interactable" data-value="none">None</button>
+                    <button type="button" class="hud-menu-seg-btn interactable" data-value="card">Whole card</button>
+                    <button type="button" class="hud-menu-seg-btn interactable" data-value="split">Title &amp; content</button>
+                </div>
+                <div class="hud-menu-hint">Use one image behind the whole tracker card, or give the tracker title bar and the content area separate images. Each image has its own opacity.</div>
+                <div id="hud_menu_tr_bg_controls">
+                    <div id="hud_menu_tr_bg_card_opts" class="hud-menu-bg-opts hud-menu-hidden">
+                        <div class="hud-menu-bg-slot" data-bg-slot="card">
+                            <div class="hud-menu-bg-slot-title">Whole card</div>
+                            <div class="hud-menu-bg-slot-row">
+                                <div class="hud-menu-bg-preview"><img class="hud-menu-bg-preview-img hud-menu-hidden" alt=""><span class="hud-menu-bg-preview-empty"><i class="fa-solid fa-image" aria-hidden="true"></i></span></div>
+                                <div class="hud-menu-bg-actions">
+                                    <button class="hud-menu-btn hud-menu-bg-upload interactable" type="button"><i class="fa-solid fa-upload" aria-hidden="true"></i> Upload</button>
+                                    <button class="hud-menu-btn hud-menu-bg-remove interactable hud-menu-hidden" type="button">Remove</button>
+                                </div>
+                            </div>
+                            <label class="hud-menu-bg-opacity">
+                                <span>Opacity</span>
+                                <input class="hud-menu-bg-opacity-input" type="range" min="0" max="100" step="1" value="40" aria-label="Whole card background opacity">
+                                <span class="hud-menu-bg-opacity-value">40%</span>
+                            </label>
+                            <input class="hud-menu-bg-file hud-menu-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif">
+                        </div>
+                    </div>
+                    <div id="hud_menu_tr_bg_split_opts" class="hud-menu-bg-opts hud-menu-hidden">
+                        <div class="hud-menu-bg-slot" data-bg-slot="header">
+                            <div class="hud-menu-bg-slot-title">Title (tracker name)</div>
+                            <div class="hud-menu-bg-slot-row">
+                                <div class="hud-menu-bg-preview"><img class="hud-menu-bg-preview-img hud-menu-hidden" alt=""><span class="hud-menu-bg-preview-empty"><i class="fa-solid fa-image" aria-hidden="true"></i></span></div>
+                                <div class="hud-menu-bg-actions">
+                                    <button class="hud-menu-btn hud-menu-bg-upload interactable" type="button"><i class="fa-solid fa-upload" aria-hidden="true"></i> Upload</button>
+                                    <button class="hud-menu-btn hud-menu-bg-remove interactable hud-menu-hidden" type="button">Remove</button>
+                                </div>
+                            </div>
+                            <label class="hud-menu-bg-opacity">
+                                <span>Opacity</span>
+                                <input class="hud-menu-bg-opacity-input" type="range" min="0" max="100" step="1" value="40" aria-label="Title background opacity">
+                                <span class="hud-menu-bg-opacity-value">40%</span>
+                            </label>
+                            <input class="hud-menu-bg-file hud-menu-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif">
+                        </div>
+                        <div class="hud-menu-bg-slot" data-bg-slot="body">
+                            <div class="hud-menu-bg-slot-title">Content</div>
+                            <div class="hud-menu-bg-slot-row">
+                                <div class="hud-menu-bg-preview"><img class="hud-menu-bg-preview-img hud-menu-hidden" alt=""><span class="hud-menu-bg-preview-empty"><i class="fa-solid fa-image" aria-hidden="true"></i></span></div>
+                                <div class="hud-menu-bg-actions">
+                                    <button class="hud-menu-btn hud-menu-bg-upload interactable" type="button"><i class="fa-solid fa-upload" aria-hidden="true"></i> Upload</button>
+                                    <button class="hud-menu-btn hud-menu-bg-remove interactable hud-menu-hidden" type="button">Remove</button>
+                                </div>
+                            </div>
+                            <label class="hud-menu-bg-opacity">
+                                <span>Opacity</span>
+                                <input class="hud-menu-bg-opacity-input" type="range" min="0" max="100" step="1" value="40" aria-label="Content background opacity">
+                                <span class="hud-menu-bg-opacity-value">40%</span>
+                            </label>
+                            <input class="hud-menu-bg-file hud-menu-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif">
+                        </div>
+                    </div>
+                </div>
             </div>
             <div class="hud-menu-field">
                 <div class="hud-menu-label">Icon (optional)</div>

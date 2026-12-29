@@ -27,6 +27,12 @@ export const TRACKER_TYPES = Object.freeze(['text', 'bar', 'group']);
 /** How uploaded tracker icons are framed on the HUD. */
 export const ICON_SHAPES = Object.freeze(['default', 'circle']);
 
+/** Where a tracker background image is shown. */
+export const BACKGROUND_MODES = Object.freeze(['none', 'card', 'split']);
+
+/** Default opacity (0-1) of a newly chosen background image. */
+export const DEFAULT_BACKGROUND_OPACITY = 0.4;
+
 /** Where the subject list of a bar tracker comes from. */
 export const SUBJECT_SOURCES = Object.freeze(['single', 'fixed', 'dynamic']);
 
@@ -57,6 +63,9 @@ export const MAX_KEY_LENGTH = 40;
 
 /** Uploaded icons are downscaled to this many pixels on the longest side. */
 export const MAX_ICON_SIZE = 128;
+
+/** Uploaded background images are downscaled to this many pixels on the longest side. */
+export const MAX_BACKGROUND_SIZE = 1024;
 
 /** Every file the extension stores starts with this prefix. */
 export const ICON_FILE_PREFIX = 'hud_menu_icon_';

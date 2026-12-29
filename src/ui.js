@@ -1,4 +1,6 @@
 import {
+    BACKGROUND_MODES,
+    DEFAULT_BACKGROUND_OPACITY,
     DEFAULT_BAR_COLOR,
     DEFAULT_BAR_MAX,
     ICON_ACCEPT,
@@ -41,6 +43,7 @@ import {
     ICON_CROP_MAX_ZOOM,
     deleteIconFile,
     openIconImage,
+    prepareBackgroundFile,
     prepareIconFile,
     renderCroppedIcon,
     resolveIconCrop,
@@ -98,11 +101,44 @@ function fieldIconPathsOf(tracker) {
     return paths;
 }
 
+function backgroundSlotPaths(background) {
+    const paths = [];
+    if (!background || typeof background !== 'object') return paths;
+    for (const slot of ['card', 'header', 'body']) {
+        const path = background?.[slot]?.path;
+        if (typeof path === 'string' && path) paths.push(path);
+    }
+    return paths;
+}
+
+function backgroundPathsOf(tracker) {
+    return backgroundSlotPaths(tracker?.background);
+}
+
 function iconPathsOf(tracker) {
     const paths = [];
     if (typeof tracker?.iconPath === 'string' && tracker.iconPath) paths.push(tracker.iconPath);
     paths.push(...fieldIconPathsOf(tracker));
+    paths.push(...backgroundPathsOf(tracker));
     return paths;
+}
+
+function tabIconPathsOf(tab) {
+    const paths = [];
+    if (typeof tab?.background?.path === 'string' && tab.background.path) paths.push(tab.background.path);
+    for (const item of Array.isArray(tab?.items) ? tab.items : []) paths.push(...iconPathsOf(item));
+    return paths;
+}
+
+function backgroundOpacityValue(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return DEFAULT_BACKGROUND_OPACITY;
+    return Math.min(1, Math.max(0, number));
+}
+
+function cssImageUrl(path) {
+    const escaped = String(path).split('\\').join('\\\\').split('"').join('\\"');
+    return `url("${escaped}")`;
 }
 
 function subjectSourceOf(tracker) {
@@ -185,6 +221,7 @@ export function createHudUI(root, options = {}) {
     let layoutEditing = false;
     let layoutDrag = null;
     let crop = null;
+    let tabBgDraft = null;
     let initialized = false;
     const cleanupFns = [];
 
@@ -250,6 +287,15 @@ export function createHudUI(root, options = {}) {
         container.append(makeIcon(defaultIconClass));
     }
 
+    function createCardValue() {
+        const valueEl = make('div', 'hud-menu-card-value');
+        const bg = make('div', 'hud-menu-card-value-bg');
+        bg.setAttribute('aria-hidden', 'true');
+        const scrollEl = make('div', 'hud-menu-card-value-scroll');
+        valueEl.append(bg, scrollEl);
+        return { valueEl, bg, scrollEl };
+    }
+
     function buildTextFieldRows(fields, fieldValues) {
         const wrap = make('div', 'hud-menu-text-fields');
         for (const field of fields) {
@@ -292,16 +338,16 @@ export function createHudUI(root, options = {}) {
         const fields = fieldsOf(tracker);
         const rawValue = Object.hasOwn(snapshot.values ?? {}, tracker.key) ? snapshot.values[tracker.key] : null;
         const warning = snapshot.warnings?.[tracker.key];
-        const valueEl = make('div', 'hud-menu-card-value');
+        const { valueEl, scrollEl } = createCardValue();
         let hasValue = false;
 
         if (fields.length > 1) {
             const fieldValues = rawValue?.fields && typeof rawValue.fields === 'object' ? rawValue.fields : {};
             hasValue = fields.some(field => typeof fieldValues[field.key] === 'string' && fieldValues[field.key].length > 0);
-            valueEl.append(buildTextFieldRows(fields, fieldValues));
+            scrollEl.append(buildTextFieldRows(fields, fieldValues));
         } else {
             hasValue = typeof rawValue === 'string' && rawValue.length > 0;
-            valueEl.append(make(
+            scrollEl.append(make(
                 'div',
                 `hud-menu-text${hasValue ? '' : ' hud-menu-placeholder'}`,
                 hasValue ? rawValue : '—',
@@ -333,6 +379,7 @@ export function createHudUI(root, options = {}) {
         const warning = snapshot.warnings?.[tracker.key];
         const hasValue = bars.some(bar => typeof values[bar.key] === 'number' && Number.isFinite(values[bar.key]));
 
+        const { valueEl, scrollEl } = createCardValue();
         if (bars.length <= 1) {
             const bar = bars[0] ?? { key: 'value', label: 'Value', min: 0, max: 100, color: DEFAULT_BAR_COLOR };
             const rawValue = values[bar.key];
@@ -340,7 +387,6 @@ export function createHudUI(root, options = {}) {
             const span = bar.max - bar.min;
             const percent = hasBarValue && span > 0 ? clamp(((rawValue - bar.min) / span) * 100, 0, 100) : 0;
 
-            const valueEl = make('div', 'hud-menu-card-value');
             const row = make('div', 'hud-menu-bar-row');
             row.append(make(
                 'div',
@@ -357,15 +403,13 @@ export function createHudUI(root, options = {}) {
             fill.style.background = bar.color;
             barEl.append(fill);
 
-            valueEl.append(row, barEl);
-            card.append(valueEl);
+            scrollEl.append(row, barEl);
         } else {
-            const valueEl = make('div', 'hud-menu-card-value');
             const barsEl = make('div', 'hud-menu-subject-bars');
             bars.forEach((bar, index) => barsEl.append(buildMeterRow(bar, values[bar.key], index === 0)));
-            valueEl.append(barsEl);
-            card.append(valueEl);
+            scrollEl.append(barsEl);
         }
+        card.append(valueEl);
 
         if (warning && snapshot.lastReplyStatus !== 'no_reply') {
             card.append(buildWarningElement(warning, hasValue));
@@ -467,7 +511,7 @@ export function createHudUI(root, options = {}) {
         head.append(icon, make('div', 'hud-menu-card-label', tracker.label));
         card.append(head);
 
-        const valueEl = make('div', 'hud-menu-card-value');
+        const { valueEl, scrollEl } = createCardValue();
         const list = make('div', 'hud-menu-group-list');
         const children = groupChildrenOf(tracker);
         const state = snapshot.values?.[tracker.key];
@@ -482,7 +526,7 @@ export function createHudUI(root, options = {}) {
                 else list.append(buildGroupTextItem(child, childValue));
             }
         }
-        valueEl.append(list);
+        scrollEl.append(list);
         card.append(valueEl);
 
         const warning = snapshot.warnings?.[tracker.key];
@@ -491,6 +535,33 @@ export function createHudUI(root, options = {}) {
         }
         appendResizeGrip(card);
         return card;
+    }
+
+    function applyTrackerBackground(card, background) {
+        const mode = background?.mode;
+        if (mode === 'card') {
+            const path = background.card?.path;
+            if (!path) return;
+            card.classList.add('hud-menu-card-has-bg');
+            card.style.setProperty('--hud-card-bg', cssImageUrl(path));
+            card.style.setProperty('--hud-card-bg-opacity', String(backgroundOpacityValue(background.card.opacity)));
+            return;
+        }
+        if (mode !== 'split') return;
+        const head = card.querySelector('.hud-menu-card-head');
+        const headerPath = background.header?.path;
+        if (head && headerPath) {
+            head.classList.add('hud-menu-has-bg');
+            head.style.setProperty('--hud-part-bg', cssImageUrl(headerPath));
+            head.style.setProperty('--hud-part-bg-opacity', String(backgroundOpacityValue(background.header.opacity)));
+        }
+        const valueBg = card.querySelector('.hud-menu-card-value-bg');
+        const bodyPath = background.body?.path;
+        if (valueBg && bodyPath) {
+            valueBg.classList.add('is-visible');
+            valueBg.style.backgroundImage = cssImageUrl(bodyPath);
+            valueBg.style.opacity = String(backgroundOpacityValue(background.body.opacity));
+        }
     }
 
     function buildWarningElement(warning, hasValue) {
@@ -552,14 +623,14 @@ export function createHudUI(root, options = {}) {
 
         const bars = barsOf(tracker);
         const values = subject.values ?? {};
-        const valueEl = make('div', 'hud-menu-card-value');
+        const { valueEl, scrollEl } = createCardValue();
         const barsEl = make('div', 'hud-menu-subject-bars');
         if (bars.length === 0) {
             barsEl.append(make('div', 'hud-menu-subject-empty-text', 'No bars configured.'));
         } else {
             bars.forEach((bar, index) => barsEl.append(buildMeterRow(bar, values[bar.key], index === 0)));
         }
-        valueEl.append(barsEl);
+        scrollEl.append(barsEl);
         card.append(valueEl);
 
         const warning = snapshot.warnings?.[tracker.key];
@@ -631,6 +702,12 @@ export function createHudUI(root, options = {}) {
             const isActive = tab.id === active?.id;
             button.classList.toggle('is-active', isActive);
             button.setAttribute('aria-selected', isActive ? 'true' : 'false');
+            const tabBgPath = typeof tab.background?.path === 'string' ? tab.background.path : '';
+            if (tabBgPath) {
+                button.classList.add('hud-menu-tab-has-bg');
+                button.style.setProperty('--hud-tab-bg', cssImageUrl(tabBgPath));
+                button.style.setProperty('--hud-tab-bg-opacity', String(backgroundOpacityValue(tab.background.opacity)));
+            }
             if (tab.icon) button.append(make('span', 'hud-menu-tab-icon', tab.icon));
             button.append(document.createTextNode(tab.name));
             button.addEventListener('click', () => {
@@ -803,6 +880,7 @@ export function createHudUI(root, options = {}) {
             else card = buildTextCard(item.tracker);
 
             if (item.tracker?.hScroll === true) card.classList.add('hud-menu-hscroll');
+            applyTrackerBackground(card, item.tracker?.background);
 
             const rect = placements[item.id];
             if (rect) {
@@ -1133,7 +1211,7 @@ export function createHudUI(root, options = {}) {
         const settings = getSettings();
         const target = settings.profiles.find(item => item.id === profile.id);
         if (!target) return;
-        const stalePaths = target.tabs.flatMap(tab => (tab.items ?? []).flatMap(item => iconPathsOf(item)));
+        const stalePaths = target.tabs.flatMap(tab => tabIconPathsOf(tab));
         deleteProfile(settings, profile.id);
         saveSettings();
         releaseIconPaths(stalePaths);
@@ -1352,6 +1430,8 @@ export function createHudUI(root, options = {}) {
 
         byId('hud_menu_tab_name').value = tab ? tab.name : '';
         byId('hud_menu_tab_icon').value = tab ? tab.icon : '';
+        tabBgDraft = makeBackgroundSlotDraft(tab?.background);
+        updateTabBackgroundUI();
         setHidden(byId('hud_menu_tab_delete'), isNew);
         setHidden(byId('hud_menu_tab_trackers_section'), isNew);
         setHidden(byId('hud_menu_tab_new_hint'), !isNew);
@@ -1421,7 +1501,7 @@ export function createHudUI(root, options = {}) {
         }
     }
 
-    function saveTab() {
+    async function saveTab() {
         const settings = getSettings();
         const errorEl = byId('hud_menu_tab_error');
         showError(errorEl, '');
@@ -1434,16 +1514,53 @@ export function createHudUI(root, options = {}) {
         }
 
         const existing = editingTabId ? findTab(settings, editingTabId) : null;
+        const oldBgPath = existing?.background?.path ?? '';
+        const draft = tabBgDraft ?? makeBackgroundSlotDraft(existing?.background);
+        let backgroundPath = draft.path;
+        if (draft.pendingBase64) {
+            const saveButton = byId('hud_menu_tab_save');
+            if (saveButton) {
+                if (saveButton.disabled) return;
+                saveButton.disabled = true;
+                saveButton.textContent = 'Saving…';
+            }
+            try {
+                backgroundPath = await uploadIconFile(
+                    draft.pendingBase64,
+                    `${editingTabId || uid('tab')}_bg`,
+                );
+            } catch (error) {
+                if (saveButton) {
+                    saveButton.disabled = false;
+                    saveButton.textContent = 'Save';
+                }
+                console.error(`[${MODULE_NAME}] Tab background upload failed`, error);
+                showError(errorEl, 'Could not upload the background image. Please try again.');
+                return;
+            }
+            if (saveButton) {
+                saveButton.disabled = false;
+                saveButton.textContent = 'Save';
+            }
+            draft.path = backgroundPath;
+            draft.pendingBase64 = '';
+            draft.pendingDataUrl = '';
+        }
+        const background = { path: backgroundPath, opacity: backgroundOpacityValue(draft.opacity) };
+
         if (existing) {
             existing.name = name.slice(0, MAX_TAB_NAME_LENGTH);
             existing.icon = icon.slice(0, MAX_EMOJI_LENGTH);
+            existing.background = background;
             saveSettings();
+            if (oldBgPath && oldBgPath !== background.path) releaseIconPaths([oldBgPath]);
             notify('success', 'Tab saved');
             setView('tabEditor');
             return;
         }
 
         const tab = createTab(name, icon);
+        tab.background = background;
         settings.tabs.push(tab);
         editingTabId = tab.id;
         activeTabId = tab.id;
@@ -1467,7 +1584,7 @@ export function createHudUI(root, options = {}) {
         });
         if (!ok) return;
 
-        const iconPaths = tab.items.flatMap(item => iconPathsOf(item));
+        const iconPaths = tabIconPathsOf(tab);
         const index = settings.tabs.findIndex(item => item.id === tab.id);
         if (index !== -1) settings.tabs.splice(index, 1);
         if (activeTabId === tab.id) activeTabId = settings.tabs[0]?.id ?? null;
@@ -1835,6 +1952,73 @@ export function createHudUI(root, options = {}) {
         } else {
             preview.append(makeIcon('fa-solid fa-image'));
         }
+    }
+
+    function makeBackgroundSlotDraft(slot) {
+        const path = typeof slot?.path === 'string' ? slot.path : '';
+        const opacity = slot && Number.isFinite(Number(slot.opacity))
+            ? backgroundOpacityValue(slot.opacity)
+            : DEFAULT_BACKGROUND_OPACITY;
+        return { path, opacity, pendingBase64: '', pendingDataUrl: '' };
+    }
+
+    function makeTrackerBackgroundDraft(background) {
+        const bg = background && typeof background === 'object' ? background : {};
+        const mode = BACKGROUND_MODES.includes(bg.mode) ? bg.mode : 'none';
+        return {
+            mode,
+            card: makeBackgroundSlotDraft(bg.card),
+            header: makeBackgroundSlotDraft(bg.header),
+            body: makeBackgroundSlotDraft(bg.body),
+        };
+    }
+
+    function backgroundSlotElement(containerId, slotName) {
+        return byId(containerId)?.querySelector(`.hud-menu-bg-slot[data-bg-slot="${slotName}"]`) ?? null;
+    }
+
+    function updateBackgroundSlotUI(containerId, slotName, state) {
+        const slot = backgroundSlotElement(containerId, slotName);
+        if (!slot || !state) return;
+        const opacity = backgroundOpacityValue(state.opacity);
+        const percent = Math.round(opacity * 100);
+        const img = slot.querySelector('.hud-menu-bg-preview-img');
+        const empty = slot.querySelector('.hud-menu-bg-preview-empty');
+        const removeBtn = slot.querySelector('.hud-menu-bg-remove');
+        const opacityInput = slot.querySelector('.hud-menu-bg-opacity-input');
+        const opacityValue = slot.querySelector('.hud-menu-bg-opacity-value');
+        const src = state.pendingDataUrl || state.path || '';
+        if (img) {
+            if (src) {
+                if (img.getAttribute('src') !== src) img.src = src;
+                img.style.opacity = String(opacity);
+                setHidden(img, false);
+            } else {
+                img.removeAttribute('src');
+                img.style.opacity = '';
+                setHidden(img, true);
+            }
+        }
+        if (empty) setHidden(empty, Boolean(src));
+        if (removeBtn) setHidden(removeBtn, !src);
+        if (opacityInput) opacityInput.value = String(percent);
+        if (opacityValue) opacityValue.textContent = `${percent}%`;
+    }
+
+    function updateTrackerBackgroundUI() {
+        if (!sheet) return;
+        const bg = sheet.background;
+        setSelectedSeg('hud_menu_tr_bg_mode', bg.mode);
+        setHidden(byId('hud_menu_tr_bg_card_opts'), bg.mode !== 'card');
+        setHidden(byId('hud_menu_tr_bg_split_opts'), bg.mode !== 'split');
+        updateBackgroundSlotUI('hud_menu_tr_bg_controls', 'card', bg.card);
+        updateBackgroundSlotUI('hud_menu_tr_bg_controls', 'header', bg.header);
+        updateBackgroundSlotUI('hud_menu_tr_bg_controls', 'body', bg.body);
+    }
+
+    function updateTabBackgroundUI() {
+        if (!tabBgDraft) return;
+        updateBackgroundSlotUI('hud_menu_tab_bg_controls', 'tab', tabBgDraft);
     }
 
     /* ---------- Icon crop dialog ---------- */
@@ -2460,6 +2644,7 @@ export function createHudUI(root, options = {}) {
             keyDirty: Boolean(tracker),
             originalIconPath: tracker?.iconPath ?? '',
             originalFieldIconPaths: fieldIconPathsOf(tracker),
+            originalBackgroundPaths: backgroundPathsOf(tracker),
             originalSubject: tracker?.subject ? { ...tracker.subject, names: [...(tracker.subject.names ?? [])] } : null,
             icon: {
                 emoji: tracker?.emoji ?? '',
@@ -2468,6 +2653,7 @@ export function createHudUI(root, options = {}) {
                 pendingDataUrl: '',
             },
             iconShape: tracker?.iconShape === 'circle' ? 'circle' : 'default',
+            background: makeTrackerBackgroundDraft(tracker?.background),
         };
 
         byId('hud_menu_tracker_sheet_title').textContent = tracker ? 'Edit Tracker' : 'New Tracker';
@@ -2496,6 +2682,7 @@ export function createHudUI(root, options = {}) {
             tracker?.type === 'bar' ? 'bar' : tracker?.type === 'group' ? 'group' : 'text',
         );
         updateSheetVisibility();
+        updateTrackerBackgroundUI();
         updateIconPreview();
         showError(byId('hud_menu_tr_error'), '');
         setSheetBusy(false);
@@ -2710,6 +2897,44 @@ export function createHudUI(root, options = {}) {
         }
         const childrenData = type === 'group' ? normalizeGroupChildren(groupData) : [];
 
+        const bgSlots = ['card', 'header', 'body'];
+        const pendingBgSlots = bgSlots.filter(slot => currentSheet.background[slot].pendingBase64);
+        if (pendingBgSlots.length > 0) {
+            setSheetBusy(true);
+            try {
+                for (const slot of pendingBgSlots) {
+                    const bg = currentSheet.background[slot];
+                    bg.path = await uploadIconFile(bg.pendingBase64, `${currentSheet.draftId}_bg_${slot}`);
+                    bg.pendingBase64 = '';
+                    bg.pendingDataUrl = '';
+                }
+            } catch (error) {
+                if (sheet === currentSheet) {
+                    setSheetBusy(false);
+                    console.error(`[${MODULE_NAME}] Background image upload failed`, error);
+                    setSheetError('Could not upload a background image. Please try again.');
+                }
+                return;
+            }
+            if (sheet !== currentSheet) return;
+            setSheetBusy(false);
+        }
+        const backgroundData = {
+            mode: BACKGROUND_MODES.includes(currentSheet.background.mode) ? currentSheet.background.mode : 'none',
+            card: {
+                path: currentSheet.background.card.path,
+                opacity: backgroundOpacityValue(currentSheet.background.card.opacity),
+            },
+            header: {
+                path: currentSheet.background.header.path,
+                opacity: backgroundOpacityValue(currentSheet.background.header.opacity),
+            },
+            body: {
+                path: currentSheet.background.body.path,
+                opacity: backgroundOpacityValue(currentSheet.background.body.opacity),
+            },
+        };
+
         const data = {
             key,
             label: name.slice(0, MAX_LABEL_LENGTH),
@@ -2722,6 +2947,7 @@ export function createHudUI(root, options = {}) {
             emoji,
             iconPath,
             iconShape: currentSheet.iconShape === 'circle' ? 'circle' : 'default',
+            background: backgroundData,
             hScroll: Boolean(byId('hud_menu_tr_hscroll').checked),
         };
 
@@ -2743,6 +2969,10 @@ export function createHudUI(root, options = {}) {
         if (oldIconPath && oldIconPath !== iconPath) staleIconPaths.push(oldIconPath);
         for (const oldPath of currentSheet.originalFieldIconPaths ?? []) {
             if (!newFieldIconPaths.has(oldPath)) staleIconPaths.push(oldPath);
+        }
+        const newBgPaths = new Set(backgroundSlotPaths(backgroundData));
+        for (const oldPath of currentSheet.originalBackgroundPaths ?? []) {
+            if (!newBgPaths.has(oldPath)) staleIconPaths.push(oldPath);
         }
         saveSettings();
         releaseIconPaths(staleIconPaths);
@@ -2919,6 +3149,47 @@ export function createHudUI(root, options = {}) {
         });
         on('hud_menu_tab_save', 'click', saveTab);
         on('hud_menu_tab_delete', 'click', deleteTab);
+        on('hud_menu_tab_bg_controls', 'click', (event) => {
+            if (!tabBgDraft) return;
+            if (event.target.closest?.('.hud-menu-bg-upload')) {
+                backgroundSlotElement('hud_menu_tab_bg_controls', 'tab')?.querySelector('.hud-menu-bg-file')?.click();
+                return;
+            }
+            if (event.target.closest?.('.hud-menu-bg-remove')) {
+                tabBgDraft.path = '';
+                tabBgDraft.pendingBase64 = '';
+                tabBgDraft.pendingDataUrl = '';
+                showError(byId('hud_menu_tab_error'), '');
+                updateTabBackgroundUI();
+            }
+        });
+        on('hud_menu_tab_bg_controls', 'input', (event) => {
+            const input = event.target.closest?.('.hud-menu-bg-opacity-input');
+            if (!input || !tabBgDraft) return;
+            tabBgDraft.opacity = clamp(Number(input.value) / 100, 0, 1);
+            updateTabBackgroundUI();
+        });
+        on('hud_menu_tab_bg_controls', 'change', async (event) => {
+            const fileInput = event.target.closest?.('.hud-menu-bg-file');
+            if (!fileInput) return;
+            const file = fileInput.files?.[0];
+            fileInput.value = '';
+            const draft = tabBgDraft;
+            if (!file || !draft) return;
+            try {
+                const prepared = await prepareBackgroundFile(file);
+                if (tabBgDraft !== draft) return;
+                draft.path = '';
+                draft.pendingBase64 = prepared.base64;
+                draft.pendingDataUrl = prepared.dataUrl;
+                showError(byId('hud_menu_tab_error'), '');
+                updateTabBackgroundUI();
+            } catch (error) {
+                if (tabBgDraft === draft) {
+                    showError(byId('hud_menu_tab_error'), error instanceof Error ? error.message : 'Could not read the image.');
+                }
+            }
+        });
         on('hud_menu_add_tracker', 'click', () => {
             if (editingTabId) openTrackerSheet(editingTabId, null);
         });
@@ -2984,6 +3255,65 @@ export function createHudUI(root, options = {}) {
             setSelectedSeg('hud_menu_tr_icon_shape', shape);
             sheet.iconShape = shape;
             updateIconPreview();
+        });
+        on('hud_menu_tr_bg_mode', 'click', (event) => {
+            const button = event.target.closest('.hud-menu-seg-btn');
+            if (!button || !sheet) return;
+            sheet.background.mode = BACKGROUND_MODES.includes(button.dataset.value) ? button.dataset.value : 'none';
+            updateTrackerBackgroundUI();
+        });
+        on('hud_menu_tr_bg_controls', 'click', (event) => {
+            if (!sheet) return;
+            const slotEl = event.target.closest?.('.hud-menu-bg-slot');
+            const slotName = slotEl?.dataset.bgSlot;
+            if (!['card', 'header', 'body'].includes(slotName)) return;
+            const bg = sheet.background[slotName];
+            if (!bg) return;
+            if (event.target.closest?.('.hud-menu-bg-upload')) {
+                slotEl.querySelector('.hud-menu-bg-file')?.click();
+                return;
+            }
+            if (event.target.closest?.('.hud-menu-bg-remove')) {
+                bg.path = '';
+                bg.pendingBase64 = '';
+                bg.pendingDataUrl = '';
+                setSheetError('');
+                updateTrackerBackgroundUI();
+            }
+        });
+        on('hud_menu_tr_bg_controls', 'input', (event) => {
+            if (!sheet) return;
+            const input = event.target.closest?.('.hud-menu-bg-opacity-input');
+            if (!input) return;
+            const slotName = input.closest('.hud-menu-bg-slot')?.dataset.bgSlot;
+            const bg = slotName && ['card', 'header', 'body'].includes(slotName) ? sheet.background[slotName] : null;
+            if (!bg) return;
+            bg.opacity = clamp(Number(input.value) / 100, 0, 1);
+            updateTrackerBackgroundUI();
+        });
+        on('hud_menu_tr_bg_controls', 'change', async (event) => {
+            const fileInput = event.target.closest?.('.hud-menu-bg-file');
+            if (!fileInput) return;
+            const file = fileInput.files?.[0];
+            fileInput.value = '';
+            const slotName = fileInput.closest('.hud-menu-bg-slot')?.dataset.bgSlot;
+            const currentSheet = sheet;
+            if (!file || !currentSheet || !['card', 'header', 'body'].includes(slotName)) return;
+            const bg = currentSheet.background[slotName];
+            if (!bg) return;
+            try {
+                const prepared = await prepareBackgroundFile(file);
+                if (sheet !== currentSheet) return;
+                bg.path = '';
+                bg.pendingBase64 = prepared.base64;
+                bg.pendingDataUrl = prepared.dataUrl;
+                setSheetError('');
+                updateTrackerBackgroundUI();
+            } catch (error) {
+                if (sheet === currentSheet) {
+                    setSheetError(error instanceof Error ? error.message : 'Could not read the image.');
+                }
+            }
         });
         on('hud_menu_tr_add_field', 'click', () => {
             if (!sheet) return;

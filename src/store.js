@@ -6,6 +6,8 @@ import {
 } from './layout.js';
 import { cardBaseId, cleanSubjectName, subjectNameKey } from './subjects.js';
 import {
+    BACKGROUND_MODES,
+    DEFAULT_BACKGROUND_OPACITY,
     DEFAULT_BAR_COLOR,
     DEFAULT_BAR_MAX,
     DEFAULT_BAR_MIN,
@@ -413,6 +415,43 @@ export function normalizeGroupChildren(rawChildren) {
     return children;
 }
 
+function normalizeBackgroundOpacity(value, fallback = DEFAULT_BACKGROUND_OPACITY) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return fallback;
+    return Math.round(Math.min(1, Math.max(0, number)) * 100) / 100;
+}
+
+function normalizeBackgroundSlot(raw) {
+    const slot = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    return {
+        path: typeof slot.path === 'string' ? slot.path : '',
+        opacity: normalizeBackgroundOpacity(slot.opacity),
+    };
+}
+
+/**
+ * Normalizes a tracker's background image settings.
+ * @param {any} raw
+ */
+export function normalizeTrackerBackground(raw) {
+    const bg = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const mode = BACKGROUND_MODES.includes(bg.mode) ? bg.mode : 'none';
+    return {
+        mode,
+        card: normalizeBackgroundSlot(bg.card),
+        header: normalizeBackgroundSlot(bg.header),
+        body: normalizeBackgroundSlot(bg.body),
+    };
+}
+
+/**
+ * Normalizes a tab button's background image settings.
+ * @param {any} raw
+ */
+export function normalizeTabBackground(raw) {
+    return normalizeBackgroundSlot(raw);
+}
+
 /**
  * Normalizes one tracker object and returns the clean shape.
  * @param {object} raw
@@ -453,6 +492,7 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
         emoji: typeof raw.emoji === 'string' ? raw.emoji.slice(0, MAX_EMOJI_LENGTH) : '',
         iconPath: typeof raw.iconPath === 'string' ? raw.iconPath : '',
         iconShape: raw.iconShape === 'circle' ? 'circle' : 'default',
+        background: normalizeTrackerBackground(raw.background),
         hScroll: raw.hScroll === true,
         enabled: raw.enabled !== false,
     };
@@ -477,6 +517,7 @@ function normalizeTabs(rawTabs) {
                 ? rawTab.name.trim().slice(0, MAX_TAB_NAME_LENGTH)
                 : 'Tab',
             icon: typeof rawTab.icon === 'string' ? rawTab.icon.slice(0, MAX_EMOJI_LENGTH) : '',
+            background: normalizeTabBackground(rawTab.background),
             items: [],
             layout: {},
             layoutWidth: REFERENCE_LAYOUT_WIDTH,
@@ -751,8 +792,13 @@ export function allIconPaths(settings) {
         : [{ tabs: settings?.tabs ?? [] }];
     for (const profile of profiles) {
         for (const tab of profile?.tabs ?? []) {
+            if (typeof tab?.background?.path === 'string' && tab.background.path) paths.add(tab.background.path);
             for (const item of tab?.items ?? []) {
                 if (typeof item?.iconPath === 'string' && item.iconPath) paths.add(item.iconPath);
+                for (const slot of ['card', 'header', 'body']) {
+                    const bgPath = item?.background?.[slot]?.path;
+                    if (typeof bgPath === 'string' && bgPath) paths.add(bgPath);
+                }
                 for (const field of Array.isArray(item?.fields) ? item.fields : []) {
                     if (typeof field?.iconPath === 'string' && field.iconPath) paths.add(field.iconPath);
                 }
@@ -849,6 +895,7 @@ export function createTab(name, icon = '') {
         id: uid('tab'),
         name: String(name).trim().slice(0, MAX_TAB_NAME_LENGTH),
         icon: String(icon ?? '').slice(0, MAX_EMOJI_LENGTH),
+        background: normalizeTabBackground(),
         items: [],
         layout: {},
         layoutWidth: REFERENCE_LAYOUT_WIDTH,

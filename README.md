@@ -41,7 +41,7 @@ Each profile's tabs, trackers and layout are independent: switching the dropdown
 
 ### Tabs and trackers
 
-A **tab** has a name and an optional emoji. A **tracker** has:
+A **tab** has a name, an optional emoji, and an optional background image (set in the tab editor, with its own opacity). A **tracker** has:
 
 | Field | Notes |
 | --- | --- |
@@ -50,10 +50,13 @@ A **tab** has a name and an optional emoji. A **tracker** has:
 | Data type | `Text` (one value, or a group of labelled fields in one card), `Progress bar` (one or more bars with label, min, max and color) or `Group` (a bundle of Text and Progress bar items sharing one card and prompt) |
 | Icon | Emoji, or an uploaded image. Uploading opens a crop box (square with rounded corners for the **Default** avatar style, or a circle for the **Circle** style) and stores the cropped 128×128 PNG in your SillyTavern user files (each field of a Text group, and each Text item field inside a Group, can also have its own icon) |
 | Horizontal scrollbar | Off by default — text wraps and bars fit inside the card. Tick **Horizontal scrollbar** to keep text lines and bars at their full width and scroll the card sideways |
+| Background image | Optional, with its own opacity slider: **None**, **Whole card** (one image behind the entire tracker card), or **Title & content** (one image for the tracker title bar and another for the content area, each with its own opacity) |
 
 Enable switches decide which trackers are actually sent to the AI; disabled ones stay configured but are excluded from the prompt and hidden from the HUD.
 
 The tracker editor's **Icon** section also has an **Avatar style** switch: **Default** uses the rounded-square icon frame, while **Circle** frames the tracker icon as a round avatar in cards and lists. The crop box follows whichever style is selected when you upload an image.
+
+**Background images** are chosen in the **Background image** section of the tracker editor or tab editor. Each image can be uploaded, removed and faded with an **Opacity** slider (0–100%). Uploads are downscaled to at most 1024 px and stored in SillyTavern's user files like icons. In **Title & content** mode, the title bar (tracker name and icon) and the content area each get their own image and opacity, so the two parts can have completely different backgrounds. Images are visual only — they don't affect card layout or the AI prompt, and switching between **Whole card** and **Title & content** keeps the images you already chose.
 
 ### Text trackers (single value or a group of fields)
 
@@ -134,6 +137,7 @@ Cards are placed freely on a pixel canvas. Tap **Customize layout** above the ca
 - Drag the striped corner grip to resize a card freely in both width and height — as large or small as you want.
 - Cards can't overlap — dropping onto another card snaps back.
 - Every card body scrolls vertically when its content is larger than the card. Horizontal scrolling is off by default so text wraps and bars fit the card; tick **Horizontal scrollbar** in a tracker's editor to let that tracker's card scroll sideways at full content width.
+- Background images and their opacity are set per tracker (whole card, or title bar and content separately) and per tab in their respective editors.
 - **Reset** returns the tab to the default layout, **Done** (or `Esc`) leaves layout mode.
 
 The layout is saved per tab in your settings, so each tab can have its own arrangement. New trackers start full-width (subject cards half-width) at sensible heights and can be moved or resized afterwards; disabled or deleted trackers don't affect the saved layout. Layouts from the older 6-column grid are converted automatically, and horizontal positions scale to different screen widths or phone rotation.
@@ -156,7 +160,7 @@ Each turn, SillyTavern inserts an invisible instruction asking the AI to append 
 ### Notes and limitations
 
 - The hidden block is still plain text in the message: it is visible in the **message edit box**, and inside the chat's `.jsonl` file on disk.
-- Uploaded icons (tracker icons and field icons, including icons on Text items inside a Group) are saved via SillyTavern's file API into your own user files (`/user/files/...`); tracker icons are cropped to a 128×128 square before upload (field icons are only downscaled to ≤128 px). They are deleted again when you replace or remove the icon, delete the field/tracker/profile that used it, or clean the extension's data (copied profiles share the same icon files, so a file is only removed once no profile references it). Nothing is sent anywhere else, and no API keys are used.
+- Uploaded icons (tracker icons and field icons, including icons on Text items inside a Group) and background images (tracker card/title/content and tab backgrounds) are saved via SillyTavern's file API into your own user files (`/user/files/...`); tracker icons are cropped to a 128×128 square before upload, background images are downscaled to ≤1024 px, and field icons are only downscaled to ≤128 px. They are deleted again when you replace or remove the image, delete the field/tracker/tab/profile that used it, or clean the extension's data (copied profiles share the same image files, so a file is only removed once no profile references it). Nothing is sent anywhere else, and no API keys are used.
 - All tracker/tab configuration lives in SillyTavern's own settings store (`extensionSettings.hud_menu`) and is saved with your normal settings.
 - Disabling the extension removes the button, the prompt and the UI. The display hook itself can only be dropped by reloading the page (SillyTavern reloads when extensions are toggled).
 
