@@ -41,11 +41,12 @@ import {
 } from './store.js';
 import {
     ICON_CROP_MAX_ZOOM,
+    backgroundCropOutputSize,
     deleteIconFile,
     openIconImage,
-    prepareBackgroundFile,
     prepareIconFile,
     renderCroppedIcon,
+    renderCroppedImage,
     resolveIconCrop,
     uploadIconFile,
 } from './icons.js';
@@ -55,6 +56,7 @@ import {
     MIN_CARD_WIDTH,
     REFERENCE_LAYOUT_WIDTH,
     canPlace,
+    defaultSize,
     resolveLayout,
     sanitizeRect,
 } from './layout.js';
@@ -222,6 +224,8 @@ export function createHudUI(root, options = {}) {
     let layoutDrag = null;
     let crop = null;
     let tabBgDraft = null;
+    const tabBoxCache = new Map();
+    const cardBoxCache = new Map();
     let initialized = false;
     const cleanupFns = [];
 
@@ -688,6 +692,7 @@ export function createHudUI(root, options = {}) {
         const settings = getSettings();
         const bar = byId('hud_menu_tabbar');
         bar.replaceChildren();
+        tabBoxCache.clear();
         if (settings.tabs.length === 0) {
             setHidden(bar, true);
             return;
@@ -718,6 +723,9 @@ export function createHudUI(root, options = {}) {
                 renderMain();
             });
             bar.append(button);
+            if (button.offsetWidth > 0 && button.offsetHeight > 0) {
+                tabBoxCache.set(tab.id, { w: button.offsetWidth, h: button.offsetHeight });
+            }
         }
     }
 
@@ -891,7 +899,40 @@ export function createHudUI(root, options = {}) {
         }
         canvas.style.height = `${bottom}px`;
         container.append(canvas);
+        cacheCardBoxes(tab, canvas);
         container.scrollTop = scrollTop;
+    }
+
+    /**
+     * Remembers the rendered box sizes of the current tab's cards so the background crop
+     * dialog can match the card's current on-screen resize.
+     */
+    function cacheCardBoxes(tab, canvas) {
+        const prefix = `${tab.id}:`;
+        for (const key of [...cardBoxCache.keys()]) {
+            if (key.startsWith(prefix)) cardBoxCache.delete(key);
+        }
+        const seen = new Set();
+        for (const card of canvas.querySelectorAll('.hud-menu-card')) {
+            const trackerId = cardBaseId(card.dataset.trackerId || '');
+            if (!trackerId || seen.has(trackerId)) continue;
+            const cardRect = card.getBoundingClientRect();
+            if (!(cardRect.width > 0 && cardRect.height > 0)) continue;
+            const head = card.querySelector('.hud-menu-card-head');
+            const value = card.querySelector('.hud-menu-card-value');
+            const headRect = head?.getBoundingClientRect();
+            const valueRect = value?.getBoundingClientRect();
+            seen.add(trackerId);
+            cardBoxCache.set(`${tab.id}:${trackerId}`, {
+                cardW: Math.max(1, Math.round(cardRect.width)),
+                cardH: Math.max(1, Math.round(cardRect.height)),
+                headW: headRect && headRect.width > 0 ? Math.round(headRect.width) : 0,
+                headH: headRect && headRect.height > 0 ? Math.round(headRect.height) : 0,
+                headHasBg: Boolean(head?.classList.contains('hud-menu-has-bg')),
+                valueW: valueRect && valueRect.width > 0 ? Math.round(valueRect.width) : 0,
+                valueH: valueRect && valueRect.height > 0 ? Math.round(valueRect.height) : 0,
+            });
+        }
     }
 
     function renderLayoutBar() {
@@ -1114,6 +1155,8 @@ export function createHudUI(root, options = {}) {
         if (sheet) closeTrackerSheet();
         closeProfileRenameDialog();
         closeCharacterPicker();
+        cardBoxCache.clear();
+        tabBoxCache.clear();
         layoutEditing = false;
         editingTabId = null;
         activeTabId = null;
@@ -1660,6 +1703,7 @@ export function createHudUI(root, options = {}) {
 
     function closeOverlay() {
         if (sheet) closeTrackerSheet();
+        closeCropModal();
         closeProfileRenameDialog();
         closeCharacterPicker();
         cancelLayoutDrag();
@@ -2021,6 +2065,112 @@ export function createHudUI(root, options = {}) {
         updateBackgroundSlotUI('hud_menu_tab_bg_controls', 'tab', tabBgDraft);
     }
 
+    /* ---------- Background crop target boxes ---------- */
+
+    function trackerFormDescriptor() {
+        const type = getSelectedSeg('hud_menu_tr_type') || 'text';
+        if (type === 'bar') {
+            const barCount = byId('hud_menu_tr_bars')?.querySelectorAll('.hud-menu-meter-edit').length || 1;
+            const source = getSelectedSeg('hud_menu_tr_subject_source') || 'single';
+            return { type: 'bar', barCount, kind: source === 'single' ? 'bar-single' : 'bar-subject' };
+        }
+        if (type === 'group') {
+            const childCount = byId('hud_menu_tr_group_items')?.querySelectorAll('.hud-menu-group-item').length || 1;
+            return { type: 'group', childCount };
+        }
+        const fieldCount = byId('hud_menu_tr_fields')?.querySelectorAll('.hud-menu-meter-edit').length || 1;
+        return { type: 'text', fieldCount };
+    }
+
+    /**
+     * Layout rectangle of the tracker's card at the saved layout size.
+     * The main view is hidden while the tracker editor is open, so this uses the tab's
+     * stored pixel layout instead of measuring the DOM.
+     */
+    function trackerLayoutRect(tabId, trackerId) {
+        const settings = getSettings();
+        const tab = findTab(settings, tabId);
+        const width = Math.max(MIN_CARD_WIDTH, Math.round(Number(tab?.layoutWidth) || REFERENCE_LAYOUT_WIDTH));
+        if (trackerId && tab) {
+            const tracker = tab.items.find(item => item.id === trackerId);
+            if (tracker) {
+                const items = buildRenderItems(tab);
+                const placements = resolveLayout(items, tab.layout, { width, storedWidth: tab.layoutWidth });
+                const item = items.find(entry => entry.id === tracker.id || cardBaseId(entry.id) === tracker.id);
+                if (item && placements[item.id]) return placements[item.id];
+                return defaultSize({
+                    type: tracker.type,
+                    kind: subjectSourceOf(tracker) === 'single' ? 'bar-single' : 'bar-subject',
+                    barCount: barsOf(tracker).length,
+                    fieldCount: fieldsOf(tracker).length,
+                    childCount: groupChildrenOf(tracker).length,
+                }, width);
+            }
+        }
+        return defaultSize(trackerFormDescriptor(), width);
+    }
+
+    /**
+     * Pixel size of the area a background image covers on a tracker card at its current
+     * layout size: the whole card (inside the border), the title bar (head content width
+     * plus the 8px side overhangs, 44px tall with its background padding) or the content
+     * area (inside padding, below the 32px title row and its 8px gap).
+     */
+    function trackerBackgroundBox(slotName) {
+        if (!sheet) return { w: 358, h: 200 };
+        const cached = cardBoxCache.get(`${sheet.tabId}:${sheet.trackerId ?? sheet.draftId}`);
+        if (cached) {
+            if (slotName === 'card') {
+                return { w: Math.max(1, cached.cardW - 2), h: Math.max(1, cached.cardH - 2) };
+            }
+            if (slotName === 'header') {
+                if (cached.headHasBg && cached.headW > 0 && cached.headH > 0) {
+                    return { w: cached.headW, h: cached.headH };
+                }
+                return { w: Math.max(1, cached.cardW - 14), h: 44 };
+            }
+            if (cached.valueW > 0 && cached.valueH > 0) return { w: cached.valueW, h: cached.valueH };
+            return { w: Math.max(1, cached.cardW - 30), h: Math.max(1, cached.cardH - 66) };
+        }
+        const rect = trackerLayoutRect(sheet.tabId, sheet.trackerId);
+        const cardW = Math.max(MIN_CARD_WIDTH, Math.round(Number(rect?.w) || REFERENCE_LAYOUT_WIDTH));
+        const cardH = Math.max(MIN_CARD_HEIGHT, Math.round(Number(rect?.h) || 0));
+        if (slotName === 'card') return { w: Math.max(1, cardW - 2), h: Math.max(1, cardH - 2) };
+        if (slotName === 'header') return { w: Math.max(1, cardW - 14), h: 44 };
+        return { w: Math.max(1, cardW - 30), h: Math.max(1, cardH - 2 - 24 - 32 - 8) };
+    }
+
+    function tabBackgroundBox(tabId) {
+        const cached = tabId ? tabBoxCache.get(tabId) : null;
+        if (cached && cached.w > 2 && cached.h > 2) {
+            return { w: cached.w - 2, h: cached.h - 2 };
+        }
+        // New tab (or not rendered yet): approximate the button box from its name/icon.
+        const name = byId('hud_menu_tab_name')?.value.trim() || 'Tab';
+        const icon = byId('hud_menu_tab_icon')?.value.trim() || '';
+        const width = 28 + (icon ? 18 + 6 : 0) + Math.max(1, name.length) * 8.2;
+        return { w: Math.max(1, Math.round(width)), h: 36 };
+    }
+
+    function fitBackgroundCropViewport(boxWidth, boxHeight) {
+        const ratio = Math.max(0.01, boxWidth / boxHeight);
+        const viewWidth = globalThis.innerWidth || 360;
+        const viewHeight = globalThis.innerHeight || 600;
+        const maxWidth = Math.max(120, Math.min(300, viewWidth - 96));
+        const maxHeight = Math.max(96, Math.min(240, viewHeight * 0.42));
+        let width = maxWidth;
+        let height = width / ratio;
+        if (height > maxHeight) {
+            height = maxHeight;
+            width = height * ratio;
+        }
+        // Keep decimals so the crop viewport keeps the exact box aspect ratio.
+        return {
+            width: Math.max(1, Math.round(width * 100) / 100),
+            height: Math.max(1, Math.round(height * 100) / 100),
+        };
+    }
+
     /* ---------- Icon crop dialog ---------- */
 
     function cropPointerList() {
@@ -2038,6 +2188,8 @@ export function createHudUI(root, options = {}) {
             imageWidth: crop.source.width,
             imageHeight: crop.source.height,
             viewportSize: crop.viewportSize,
+            viewportWidth: crop.viewportWidth,
+            viewportHeight: crop.viewportHeight,
             zoom: crop.zoom,
             offsetX: crop.offsetX,
             offsetY: crop.offsetY,
@@ -2054,8 +2206,8 @@ export function createHudUI(root, options = {}) {
         if (imgEl) {
             imgEl.style.width = `${layout.displayWidth}px`;
             imgEl.style.height = `${layout.displayHeight}px`;
-            imgEl.style.left = `${(crop.viewportSize - layout.displayWidth) / 2 + layout.offsetX}px`;
-            imgEl.style.top = `${(crop.viewportSize - layout.displayHeight) / 2 + layout.offsetY}px`;
+            imgEl.style.left = `${(crop.viewportWidth - layout.displayWidth) / 2 + layout.offsetX}px`;
+            imgEl.style.top = `${(crop.viewportHeight - layout.displayHeight) / 2 + layout.offsetY}px`;
         }
         const slider = byId('hud_menu_crop_zoom');
         if (slider) slider.value = String(Math.round(crop.zoom * 100) / 100);
@@ -2078,9 +2230,18 @@ export function createHudUI(root, options = {}) {
             imgEl.style.left = '';
             imgEl.style.top = '';
         }
+        const viewport = byId('hud_menu_crop_viewport');
+        if (viewport) {
+            viewport.style.width = '';
+            viewport.style.height = '';
+            viewport.style.aspectRatio = '';
+        }
         const slider = byId('hud_menu_crop_zoom');
         if (slider) slider.value = '1';
-        setHidden(byId('hud_menu_crop'), true);
+        const dialog = byId('hud_menu_crop');
+        dialog.classList.remove('is-background');
+        dialog.setAttribute('aria-label', 'Crop icon');
+        setHidden(dialog, true);
     }
 
     async function openCropModal(file) {
@@ -2100,9 +2261,12 @@ export function createHudUI(root, options = {}) {
 
         const shape = sheet.iconShape === 'circle' ? 'circle' : 'default';
         crop = {
+            mode: 'icon',
             source,
             shape,
             viewportSize: 1,
+            viewportWidth: 1,
+            viewportHeight: 1,
             zoom: 1,
             offsetX: 0,
             offsetY: 0,
@@ -2113,11 +2277,18 @@ export function createHudUI(root, options = {}) {
 
         const dialog = byId('hud_menu_crop');
         setHidden(dialog, false);
+        dialog.classList.remove('is-background');
         dialog.classList.toggle('is-circle', shape === 'circle');
         dialog.classList.toggle('is-default', shape !== 'circle');
+        dialog.setAttribute('aria-label', shape === 'circle' ? 'Crop circle avatar' : 'Crop icon');
         const viewport = byId('hud_menu_crop_viewport');
+        viewport.style.width = '';
+        viewport.style.height = '';
+        viewport.style.aspectRatio = '';
         const rect = viewport.getBoundingClientRect();
-        crop.viewportSize = Math.max(1, Math.round(rect.width || 240));
+        crop.viewportWidth = Math.max(1, Math.round(rect.width || 240));
+        crop.viewportHeight = Math.max(1, Math.round(rect.height || rect.width || 240));
+        crop.viewportSize = Math.min(crop.viewportWidth, crop.viewportHeight);
 
         byId('hud_menu_crop_title').textContent = shape === 'circle' ? 'Crop circle avatar' : 'Crop icon';
         byId('hud_menu_crop_hint').textContent = shape === 'circle'
@@ -2134,17 +2305,89 @@ export function createHudUI(root, options = {}) {
         clampCropAndRender();
     }
 
-    function applyIconCrop() {
-        if (!crop) return;
-        const layout = currentCropLayout();
-        let prepared;
+    async function openBackgroundCropModal(file, options = {}) {
+        let source;
         try {
-            prepared = renderCroppedIcon(crop.source.img, layout);
+            source = await openIconImage(file);
         } catch (error) {
-            setSheetError(error instanceof Error ? error.message : 'Could not crop the image.');
+            options.onError?.(error instanceof Error ? error.message : 'Could not read the image.');
+            return;
+        }
+        if (options.isActive && !options.isActive()) {
+            source.revoke();
             return;
         }
         closeCropModal();
+
+        const boxWidth = Math.max(1, Number(options.box?.w) || 1);
+        const boxHeight = Math.max(1, Number(options.box?.h) || 1);
+        const output = backgroundCropOutputSize(boxWidth, boxHeight);
+        const viewport = fitBackgroundCropViewport(boxWidth, boxHeight);
+        crop = {
+            mode: 'background',
+            source,
+            shape: 'default',
+            boxWidth,
+            boxHeight,
+            outputWidth: output.width,
+            outputHeight: output.height,
+            viewportSize: Math.min(viewport.width, viewport.height),
+            viewportWidth: viewport.width,
+            viewportHeight: viewport.height,
+            zoom: 1,
+            offsetX: 0,
+            offsetY: 0,
+            pointers: new Map(),
+            panStart: null,
+            pinchStart: null,
+            onApply: options.onApply,
+            onError: options.onError,
+        };
+
+        const dialog = byId('hud_menu_crop');
+        setHidden(dialog, false);
+        dialog.classList.remove('is-circle');
+        dialog.classList.add('is-default', 'is-background');
+        dialog.setAttribute('aria-label', options.title || 'Crop background');
+        const viewportEl = byId('hud_menu_crop_viewport');
+        viewportEl.style.width = `${viewport.width}px`;
+        viewportEl.style.height = `${viewport.height}px`;
+        viewportEl.style.aspectRatio = 'auto';
+
+        const title = options.title || 'Crop background';
+        byId('hud_menu_crop_title').textContent = title;
+        byId('hud_menu_crop_hint').textContent = `Drag to move and pinch or slide to zoom. The frame matches the current box size (${Math.round(boxWidth)} × ${Math.round(boxHeight)} px). If you resize the card later, upload and crop again for a perfect fit.`;
+        const imgEl = byId('hud_menu_crop_image');
+        imgEl.src = source.url;
+        const slider = byId('hud_menu_crop_zoom');
+        if (slider) {
+            slider.min = '1';
+            slider.max = String(ICON_CROP_MAX_ZOOM);
+            slider.value = '1';
+        }
+        clampCropAndRender();
+    }
+
+    function applyCrop() {
+        if (!crop) return;
+        const active = crop;
+        const layout = currentCropLayout();
+        let prepared;
+        try {
+            prepared = active.mode === 'background'
+                ? renderCroppedImage(active.source.img, layout, active.outputWidth, active.outputHeight)
+                : renderCroppedIcon(active.source.img, layout);
+        } catch (error) {
+            const message = error instanceof Error ? error.message : 'Could not crop the image.';
+            if (active.mode === 'background') active.onError?.(message);
+            else setSheetError(message);
+            return;
+        }
+        closeCropModal();
+        if (active.mode === 'background') {
+            active.onApply?.(prepared);
+            return;
+        }
         if (!sheet) return;
         sheet.icon.pendingBase64 = prepared.base64;
         sheet.icon.pendingDataUrl = prepared.dataUrl;
@@ -3169,26 +3412,29 @@ export function createHudUI(root, options = {}) {
             tabBgDraft.opacity = clamp(Number(input.value) / 100, 0, 1);
             updateTabBackgroundUI();
         });
-        on('hud_menu_tab_bg_controls', 'change', async (event) => {
+        on('hud_menu_tab_bg_controls', 'change', (event) => {
             const fileInput = event.target.closest?.('.hud-menu-bg-file');
             if (!fileInput) return;
             const file = fileInput.files?.[0];
             fileInput.value = '';
             const draft = tabBgDraft;
             if (!file || !draft) return;
-            try {
-                const prepared = await prepareBackgroundFile(file);
-                if (tabBgDraft !== draft) return;
-                draft.path = '';
-                draft.pendingBase64 = prepared.base64;
-                draft.pendingDataUrl = prepared.dataUrl;
-                showError(byId('hud_menu_tab_error'), '');
-                updateTabBackgroundUI();
-            } catch (error) {
-                if (tabBgDraft === draft) {
-                    showError(byId('hud_menu_tab_error'), error instanceof Error ? error.message : 'Could not read the image.');
-                }
-            }
+            openBackgroundCropModal(file, {
+                title: 'Crop tab background',
+                box: tabBackgroundBox(editingTabId),
+                isActive: () => tabBgDraft === draft,
+                onApply: (prepared) => {
+                    if (tabBgDraft !== draft) return;
+                    draft.path = '';
+                    draft.pendingBase64 = prepared.base64;
+                    draft.pendingDataUrl = prepared.dataUrl;
+                    showError(byId('hud_menu_tab_error'), '');
+                    updateTabBackgroundUI();
+                },
+                onError: (message) => {
+                    if (tabBgDraft === draft) showError(byId('hud_menu_tab_error'), message);
+                },
+            });
         });
         on('hud_menu_add_tracker', 'click', () => {
             if (editingTabId) openTrackerSheet(editingTabId, null);
@@ -3291,7 +3537,7 @@ export function createHudUI(root, options = {}) {
             bg.opacity = clamp(Number(input.value) / 100, 0, 1);
             updateTrackerBackgroundUI();
         });
-        on('hud_menu_tr_bg_controls', 'change', async (event) => {
+        on('hud_menu_tr_bg_controls', 'change', (event) => {
             const fileInput = event.target.closest?.('.hud-menu-bg-file');
             if (!fileInput) return;
             const file = fileInput.files?.[0];
@@ -3301,19 +3547,27 @@ export function createHudUI(root, options = {}) {
             if (!file || !currentSheet || !['card', 'header', 'body'].includes(slotName)) return;
             const bg = currentSheet.background[slotName];
             if (!bg) return;
-            try {
-                const prepared = await prepareBackgroundFile(file);
-                if (sheet !== currentSheet) return;
-                bg.path = '';
-                bg.pendingBase64 = prepared.base64;
-                bg.pendingDataUrl = prepared.dataUrl;
-                setSheetError('');
-                updateTrackerBackgroundUI();
-            } catch (error) {
-                if (sheet === currentSheet) {
-                    setSheetError(error instanceof Error ? error.message : 'Could not read the image.');
-                }
-            }
+            const titles = {
+                card: 'Crop whole-card background',
+                header: 'Crop title background',
+                body: 'Crop content background',
+            };
+            openBackgroundCropModal(file, {
+                title: titles[slotName],
+                box: trackerBackgroundBox(slotName),
+                isActive: () => sheet === currentSheet,
+                onApply: (prepared) => {
+                    if (sheet !== currentSheet) return;
+                    bg.path = '';
+                    bg.pendingBase64 = prepared.base64;
+                    bg.pendingDataUrl = prepared.dataUrl;
+                    setSheetError('');
+                    updateTrackerBackgroundUI();
+                },
+                onError: (message) => {
+                    if (sheet === currentSheet) setSheetError(message);
+                },
+            });
         });
         on('hud_menu_tr_add_field', 'click', () => {
             if (!sheet) return;
@@ -3591,8 +3845,8 @@ export function createHudUI(root, options = {}) {
             });
         });
 
-        // Icon crop dialog
-        on('hud_menu_crop_apply', 'click', applyIconCrop);
+        // Icon and background crop dialog
+        on('hud_menu_crop_apply', 'click', applyCrop);
         on('hud_menu_crop_cancel', 'click', closeCropModal);
         on('hud_menu_crop_close', 'click', closeCropModal);
         on('hud_menu_crop_zoom', 'input', (event) => {
@@ -3675,10 +3929,23 @@ export function createHudUI(root, options = {}) {
             applyFabPosition();
             if (crop) {
                 const viewport = byId('hud_menu_crop_viewport');
-                const width = viewport?.getBoundingClientRect().width;
-                if (width) {
-                    crop.viewportSize = Math.max(1, Math.round(width));
+                if (crop.mode === 'background') {
+                    const size = fitBackgroundCropViewport(crop.boxWidth, crop.boxHeight);
+                    viewport.style.width = `${size.width}px`;
+                    viewport.style.height = `${size.height}px`;
+                    viewport.style.aspectRatio = 'auto';
+                    crop.viewportWidth = size.width;
+                    crop.viewportHeight = size.height;
+                    crop.viewportSize = Math.min(size.width, size.height);
                     clampCropAndRender();
+                } else {
+                    const rect = viewport?.getBoundingClientRect();
+                    if (rect?.width && rect?.height) {
+                        crop.viewportWidth = Math.max(1, Math.round(rect.width));
+                        crop.viewportHeight = Math.max(1, Math.round(rect.height));
+                        crop.viewportSize = Math.min(crop.viewportWidth, crop.viewportHeight);
+                        clampCropAndRender();
+                    }
                 }
             }
             // Pixel layouts scale horizontally to the new container width.

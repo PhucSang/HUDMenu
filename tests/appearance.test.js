@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ICON_CROP_MAX_ZOOM, resolveIconCrop } from '../src/icons.js';
+import { ICON_CROP_MAX_ZOOM, backgroundCropOutputSize, resolveIconCrop } from '../src/icons.js';
 import { normalizeSettings } from '../src/store.js';
 
 function tracker(overrides = {}) {
@@ -101,4 +101,50 @@ test('resolveIconCrop clamps zoom and leaves no gap on square images', () => {
     assert.equal(tooBig.zoom, ICON_CROP_MAX_ZOOM);
     assert.equal(tooBig.sourceSize, 100);
     assert.equal(tooBig.offsetX, 0);
+});
+
+test('resolveIconCrop covers a rectangular viewport matching a card box', () => {
+    const crop = resolveIconCrop({ imageWidth: 400, imageHeight: 200, viewportWidth: 300, viewportHeight: 100 });
+    assert.equal(crop.scale, 0.75);
+    assert.equal(crop.displayWidth, 300);
+    assert.equal(crop.displayHeight, 150);
+    assert.equal(crop.sourceWidth, 400);
+    assert.ok(Math.abs(crop.sourceHeight - 133.3333333) < 0.001);
+    assert.equal(crop.sourceX, 0);
+    assert.ok(Math.abs(crop.sourceY - 33.3333333) < 0.001);
+    assert.equal(crop.offsetY, 0);
+});
+
+test('resolveIconCrop clamps panning and zoom on rectangular viewports', () => {
+    const noPanX = resolveIconCrop({ imageWidth: 400, imageHeight: 200, viewportWidth: 300, viewportHeight: 100, offsetX: 999 });
+    assert.equal(noPanX.offsetX, 0);
+    assert.equal(noPanX.sourceX, 0);
+
+    const panned = resolveIconCrop({ imageWidth: 800, imageHeight: 200, viewportWidth: 300, viewportHeight: 100, offsetX: 999 });
+    assert.equal(panned.scale, 0.5);
+    assert.equal(panned.displayWidth, 400);
+    assert.equal(panned.displayHeight, 100);
+    assert.equal(panned.sourceWidth, 600);
+    assert.equal(panned.sourceHeight, 200);
+    assert.equal(panned.offsetX, 50);
+    assert.equal(panned.sourceX, 0);
+
+    const right = resolveIconCrop({ imageWidth: 800, imageHeight: 200, viewportWidth: 300, viewportHeight: 100, offsetX: -999 });
+    assert.equal(right.offsetX, -50);
+    assert.equal(right.sourceX, 200);
+
+    const zoomed = resolveIconCrop({ imageWidth: 800, imageHeight: 200, viewportWidth: 300, viewportHeight: 100, zoom: 2 });
+    assert.equal(zoomed.scale, 1);
+    assert.equal(zoomed.sourceWidth, 300);
+    assert.equal(zoomed.sourceHeight, 100);
+    assert.equal(zoomed.sourceX, 250);
+    assert.equal(zoomed.sourceY, 50);
+});
+
+test('backgroundCropOutputSize keeps the box aspect and caps the longest side', () => {
+    assert.deepEqual(backgroundCropOutputSize(360, 202), { width: 720, height: 404 });
+    assert.deepEqual(backgroundCropOutputSize(346, 44), { width: 692, height: 88 });
+    assert.deepEqual(backgroundCropOutputSize(600, 400), { width: 1024, height: 683 });
+    assert.deepEqual(backgroundCropOutputSize(2000, 100), { width: 1024, height: 51 });
+    assert.deepEqual(backgroundCropOutputSize(5, 10), { width: 10, height: 20 });
 });

@@ -1924,6 +1924,10 @@
     border-radius: 50%;
 }
 
+#hud_menu_root .hud-menu-crop.is-background .hud-menu-crop-mask {
+    border-radius: 6px;
+}
+
 #hud_menu_root .hud-menu-crop-zoom {
     display: flex;
     align-items: center;
