@@ -149,18 +149,22 @@ export function renderCroppedIcon(img, crop, size = MAX_ICON_SIZE) {
 
 /**
  * Output pixel size for a background cropped to a box of the given CSS size.
- * Keeps the exact aspect ratio of the box, renders at up to 2x for sharpness and caps
+ * Keeps the exact aspect ratio of the box, renders at the screen pixel ratio
+ * (clamped to 2x-4x) so the image stays sharp on high-DPI phones, and caps
  * the longest side at `maxSize` (default MAX_BACKGROUND_SIZE).
  * @param {number} boxWidth
  * @param {number} boxHeight
  * @param {number} [maxSize]
+ * @param {number} [pixelRatio]
  * @returns {{ width: number, height: number }}
  */
-export function backgroundCropOutputSize(boxWidth, boxHeight, maxSize = MAX_BACKGROUND_SIZE) {
+export function backgroundCropOutputSize(boxWidth, boxHeight, maxSize = MAX_BACKGROUND_SIZE, pixelRatio = 1) {
     const width = Math.max(1, Number(boxWidth) || 1);
     const height = Math.max(1, Number(boxHeight) || 1);
     const limit = Math.max(1, Number(maxSize) || MAX_BACKGROUND_SIZE);
-    const scale = Math.min(2, limit / Math.max(width, height));
+    const ratio = Number(pixelRatio);
+    const desired = Math.min(4, Math.max(2, Number.isFinite(ratio) && ratio > 0 ? ratio : 1));
+    const scale = Math.min(desired, limit / Math.max(width, height));
     return {
         width: Math.max(1, Math.round(width * scale)),
         height: Math.max(1, Math.round(height * scale)),

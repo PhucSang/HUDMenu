@@ -361,8 +361,6 @@
 }
 
 #hud_menu_root .hud-menu-card-head.hud-menu-has-bg {
-    margin: -6px -8px;
-    padding: 6px 8px;
     overflow: hidden;
 }
 
@@ -399,6 +397,29 @@
     background-position: center;
     background-repeat: no-repeat;
     pointer-events: none;
+}
+
+/* Split background: the title and content images fill the whole card edge to edge. */
+#hud_menu_root .hud-menu-card.hud-menu-card-bg-split {
+    gap: 0;
+    padding: 0;
+}
+
+#hud_menu_root .hud-menu-card.hud-menu-card-bg-split .hud-menu-card-head {
+    padding: 12px 14px 8px;
+    border-radius: 0;
+}
+
+#hud_menu_root .hud-menu-card.hud-menu-card-bg-split .hud-menu-card-value {
+    padding: 0 14px 12px;
+}
+
+#hud_menu_root .hud-menu-card.hud-menu-card-bg-split .hud-menu-card-value-bg {
+    border-radius: 0;
+}
+
+#hud_menu_root .hud-menu-card.hud-menu-card-bg-split .hud-menu-card-warn {
+    padding: 0 14px 12px;
 }
 
 #hud_menu_root .hud-menu-card-value-bg.is-visible {

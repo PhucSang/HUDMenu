@@ -83,6 +83,9 @@ import {
 import { cardBaseId, cleanSubjectName, subjectCardId, subjectNameKey } from './subjects.js';
 
 const EMPTY_SNAPSHOT = { values: {}, warnings: {}, lastReplyStatus: 'no_reply', deltas: {} };
+/** Title row (32px icon) and top/bottom padding of a split-background title block (12px + 8px). */
+const SPLIT_HEAD_CONTENT_H = 32;
+const SPLIT_HEAD_CHROME_H = 20;
 
 function clamp(value, min, max) {
     return Math.min(Math.max(value, min), max);
@@ -988,13 +991,14 @@ export function createHudUI(root, options = {}) {
         if (mode !== 'split') return;
         const head = card.querySelector('.hud-menu-card-head');
         const headerPath = background.header?.path;
+        const bodyPath = background.body?.path;
+        if (headerPath || bodyPath) card.classList.add('hud-menu-card-bg-split');
         if (head && headerPath) {
             head.classList.add('hud-menu-has-bg');
             head.style.setProperty('--hud-part-bg', cssImageUrl(headerPath));
             head.style.setProperty('--hud-part-bg-opacity', String(backgroundOpacityValue(background.header.opacity)));
         }
         const valueBg = card.querySelector('.hud-menu-card-value-bg');
-        const bodyPath = background.body?.path;
         if (valueBg && bodyPath) {
             valueBg.classList.add('is-visible');
             valueBg.style.backgroundImage = cssImageUrl(bodyPath);
@@ -1393,7 +1397,9 @@ export function createHudUI(root, options = {}) {
             const valueRect = value?.getBoundingClientRect();
             // Measured picture area of an Image block / each Group image item, so the crop
             // frame matches the block exactly as the user sized it in Customize layout.
-            const mediaEl = card.querySelector('.hud-menu-image-fill');
+            const mediaEl = card.classList.contains('hud-menu-image-card')
+                ? card.querySelector('.hud-menu-image-fill')
+                : null;
             const mediaRect = mediaEl?.getBoundingClientRect();
             const groupImages = {};
             for (const itemEl of card.querySelectorAll('.hud-menu-group-image-item')) {
@@ -1412,8 +1418,10 @@ export function createHudUI(root, options = {}) {
                 headW: headRect && headRect.width > 0 ? Math.round(headRect.width) : 0,
                 headH: headRect && headRect.height > 0 ? Math.round(headRect.height) : 0,
                 headHasBg: Boolean(head?.classList.contains('hud-menu-has-bg')),
+                cardHasSplitBg: card.classList.contains('hud-menu-card-bg-split'),
                 valueW: valueRect && valueRect.width > 0 ? Math.round(valueRect.width) : 0,
                 valueH: valueRect && valueRect.height > 0 ? Math.round(valueRect.height) : 0,
+                valueHasBg: Boolean(card.querySelector('.hud-menu-card-value-bg.is-visible')),
                 listW: groupList && groupList.clientWidth > 0 ? Math.round(groupList.clientWidth) : 0,
                 imageW: mediaRect && mediaRect.width > 0 ? Math.round(mediaRect.width) : 0,
                 imageH: mediaRect && mediaRect.height > 0 ? Math.round(mediaRect.height) : 0,
@@ -3135,21 +3143,30 @@ export function createHudUI(root, options = {}) {
                 if (cached.imageW > 0 && cached.imageH > 0) return { w: cached.imageW, h: cached.imageH };
                 return { w: Math.max(1, cached.cardW - 2), h: Math.max(1, cached.cardH - 2) };
             }
+            // Split backgrounds bleed edge to edge: 12px top + title row + 8px bottom.
+            // In a split card the head rect already includes that padding; otherwise add it.
+            const splitRendered = Boolean(cached.headHasBg || cached.cardHasSplitBg);
+            const splitHeadH = SPLIT_HEAD_CONTENT_H + SPLIT_HEAD_CHROME_H;
+            const headTotal = splitRendered
+                ? (cached.headH > 0 ? cached.headH : splitHeadH)
+                : (cached.headH > 0 ? cached.headH : SPLIT_HEAD_CONTENT_H) + SPLIT_HEAD_CHROME_H;
             if (slotName === 'header') {
                 if (cached.headHasBg && cached.headW > 0 && cached.headH > 0) {
                     return { w: cached.headW, h: cached.headH };
                 }
-                return { w: Math.max(1, cached.cardW - 14), h: 44 };
+                return { w: Math.max(1, cached.cardW - 2), h: headTotal };
             }
-            if (cached.valueW > 0 && cached.valueH > 0) return { w: cached.valueW, h: cached.valueH };
-            return { w: Math.max(1, cached.cardW - 30), h: Math.max(1, cached.cardH - 66) };
+            if (cached.valueHasBg && cached.valueW > 0 && cached.valueH > 0) {
+                return { w: cached.valueW, h: cached.valueH };
+            }
+            return { w: Math.max(1, cached.cardW - 2), h: Math.max(1, cached.cardH - 2 - headTotal) };
         }
         const rect = trackerLayoutRect(sheet.tabId, sheet.trackerId);
         const cardW = Math.max(MIN_CARD_WIDTH, Math.round(Number(rect?.w) || REFERENCE_LAYOUT_WIDTH));
         const cardH = Math.max(MIN_CARD_HEIGHT, Math.round(Number(rect?.h) || 0));
         if (slotName === 'card') return { w: Math.max(1, cardW - 2), h: Math.max(1, cardH - 2) };
-        if (slotName === 'header') return { w: Math.max(1, cardW - 14), h: 44 };
-        return { w: Math.max(1, cardW - 30), h: Math.max(1, cardH - 2 - 24 - 32 - 8) };
+        if (slotName === 'header') return { w: Math.max(1, cardW - 2), h: SPLIT_HEAD_CONTENT_H + SPLIT_HEAD_CHROME_H };
+        return { w: Math.max(1, cardW - 2), h: Math.max(1, cardH - 2 - SPLIT_HEAD_CONTENT_H - SPLIT_HEAD_CHROME_H) };
     }
 
     function tabBackgroundBox(tabId) {
@@ -3373,7 +3390,7 @@ export function createHudUI(root, options = {}) {
 
         const boxWidth = Math.max(1, Number(options.box?.w) || 1);
         const boxHeight = Math.max(1, Number(options.box?.h) || 1);
-        const output = backgroundCropOutputSize(boxWidth, boxHeight);
+        const output = backgroundCropOutputSize(boxWidth, boxHeight, undefined, globalThis.devicePixelRatio || 1);
         const viewport = fitBackgroundCropViewport(boxWidth, boxHeight);
         crop = {
             mode: 'background',

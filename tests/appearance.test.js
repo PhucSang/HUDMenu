@@ -144,7 +144,18 @@ test('resolveIconCrop clamps panning and zoom on rectangular viewports', () => {
 test('backgroundCropOutputSize keeps the box aspect and caps the longest side', () => {
     assert.deepEqual(backgroundCropOutputSize(360, 202), { width: 720, height: 404 });
     assert.deepEqual(backgroundCropOutputSize(346, 44), { width: 692, height: 88 });
-    assert.deepEqual(backgroundCropOutputSize(600, 400), { width: 1024, height: 683 });
-    assert.deepEqual(backgroundCropOutputSize(2000, 100), { width: 1024, height: 51 });
+    assert.deepEqual(backgroundCropOutputSize(600, 400), { width: 1200, height: 800 });
+    assert.deepEqual(backgroundCropOutputSize(2000, 100), { width: 2048, height: 102 });
     assert.deepEqual(backgroundCropOutputSize(5, 10), { width: 10, height: 20 });
+});
+
+test('backgroundCropOutputSize scales with the screen pixel ratio to avoid blur', () => {
+    assert.deepEqual(backgroundCropOutputSize(366, 200, undefined, 1), { width: 732, height: 400 });
+    assert.deepEqual(backgroundCropOutputSize(366, 200, undefined, 1.5), { width: 732, height: 400 });
+    assert.deepEqual(backgroundCropOutputSize(366, 200, undefined, 2), { width: 732, height: 400 });
+    assert.deepEqual(backgroundCropOutputSize(366, 200, undefined, 3), { width: 1098, height: 600 });
+    assert.deepEqual(backgroundCropOutputSize(366, 200, undefined, 4), { width: 1464, height: 800 });
+    assert.deepEqual(backgroundCropOutputSize(366, 200, undefined, 8), { width: 1464, height: 800 });
+    // The longest side cap still wins for very large boxes.
+    assert.deepEqual(backgroundCropOutputSize(1200, 400, undefined, 3), { width: 2048, height: 683 });
 });

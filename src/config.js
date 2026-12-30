@@ -90,7 +90,7 @@ export const MAX_KEY_LENGTH = 40;
 export const MAX_ICON_SIZE = 128;
 
 /** Uploaded background images are downscaled to this many pixels on the longest side. */
-export const MAX_BACKGROUND_SIZE = 1024;
+export const MAX_BACKGROUND_SIZE = 2048;
 
 /** Every file the extension stores starts with this prefix. */
 export const ICON_FILE_PREFIX = 'hud_menu_icon_';
