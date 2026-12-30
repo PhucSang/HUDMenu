@@ -8,7 +8,7 @@ import {
 } from './src/config.js';
 import { allIconPaths, allTrackers, findProfileForCharacter, getSettings, normalizeSettings, saveSettings } from './src/store.js';
 import { buildHudPrompt } from './src/prompt.js';
-import { computeState, computeTickDue, createEmptyState } from './src/state.js';
+import { computeState, createEmptyState } from './src/state.js';
 import { stripHudBlocks } from './src/parser.js';
 import { deleteIconFile } from './src/icons.js';
 import { createHudUI } from './src/ui.js';
@@ -102,10 +102,8 @@ function refreshPrompt() {
         const trackers = getEnabledTrackers();
         // Echo the latest recorded values into the prompt so the AI always starts from
         // them, even when it does not dig the JSON block out of its previous message.
-        const chat = context.chat ?? [];
-        const state = computeState(chat, trackers);
-        const tickDue = computeTickDue(chat, trackers);
-        const text = buildHudPrompt(trackers, state.values, tickDue);
+        const state = computeState(context.chat ?? [], trackers);
+        const text = buildHudPrompt(trackers, state.values);
         context.setExtensionPrompt(PROMPT_KEY, text, HUD_PROMPT_POSITION, 0, false, HUD_PROMPT_ROLE);
     } catch (error) {
         console.error(`[${MODULE_NAME}] Failed to update the HUD prompt`, error);

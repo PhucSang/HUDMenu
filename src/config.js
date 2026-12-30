@@ -56,11 +56,6 @@ export const MAX_SUBJECTS = 30;
 export const MAX_SUBJECT_NAME_LENGTH = 40;
 export const MAX_KEEP_REPLIES = 50;
 
-/** Tick update: 1 = every reply, 50 = every 50 replies; default when enabled. */
-export const MIN_TICK_EVERY = 1;
-export const MAX_TICK_EVERY = 50;
-export const DEFAULT_TICK_EVERY = 3;
-
 /** Limits for the optional change indicator scan depth (number of AI replies compared). */
 export const MIN_DELTA_DEPTH = 2;
 export const MAX_DELTA_DEPTH = 50;

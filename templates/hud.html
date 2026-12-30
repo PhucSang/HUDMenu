@@ -299,19 +299,6 @@
                 <div class="hud-menu-hint">Off by default: text wraps and bars fit inside the card. Turn on to keep lines and bars at full width with sideways scrolling.</div>
             </div>
 
-            <div id="hud_menu_tr_tick_field" class="hud-menu-field">
-                <label class="hud-menu-check">
-                    <input id="hud_menu_tr_tick_enabled" type="checkbox">
-                    <span>Tick update</span>
-                </label>
-                <div class="hud-menu-tick-row">
-                    <label for="hud_menu_tr_tick_every">Every</label>
-                    <input id="hud_menu_tr_tick_every" type="number" min="1" max="50" step="1" inputmode="numeric" value="3">
-                    <span>replies</span>
-                </div>
-                <div class="hud-menu-hint">Optional. When on, the AI only outputs this tracker in the hidden JSON block every N replies; on the other replies it is skipped and the HUD keeps the last value without a warning. 1 = every reply. For a Group, items without their own Tick update follow this setting.</div>
-            </div>
-
             <div id="hud_menu_tr_delta_depth_field" class="hud-menu-field">
                 <label for="hud_menu_tr_delta_depth">Change scan depth</label>
                 <input id="hud_menu_tr_delta_depth" type="number" min="2" max="50" step="1" inputmode="numeric" placeholder="2">

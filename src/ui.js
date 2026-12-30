@@ -6,7 +6,6 @@ import {
     DEFAULT_DELTA_DEPTH,
     DEFAULT_FONT_SIZE,
     DEFAULT_LIST_FIELDS,
-    DEFAULT_TICK_EVERY,
     FONT_SIZE_OPTIONS,
     ICON_ACCEPT,
     MAX_BARS,
@@ -20,11 +19,9 @@ import {
     MAX_PROFILE_NAME_LENGTH,
     MAX_SUBJECTS,
     MAX_TAB_NAME_LENGTH,
-    MAX_TICK_EVERY,
     MAX_UNIT_LENGTH,
     METER_COLORS,
     MIN_DELTA_DEPTH,
-    MIN_TICK_EVERY,
     MODULE_NAME,
 } from './config.js';
 import {
@@ -46,7 +43,6 @@ import {
     normalizeCharacterLinks,
     normalizeFontSize,
     normalizeGroupChildren,
-    normalizeTickEvery,
     normalizeGroupLayout,
     profileNameExists,
     renameProfile,
@@ -147,45 +143,6 @@ function readFontSizeSelect(select, options = {}) {
     return normalizeFontSize(raw);
 }
 
-function updateTickControlState(checkbox, input) {
-    if (!checkbox || !input) return;
-    const enabled = checkbox.checked;
-    input.disabled = !enabled;
-    if (enabled && input.value.trim() === '') input.value = String(DEFAULT_TICK_EVERY);
-}
-
-/**
- * Reads a Tick update checkbox + "Every N replies" input.
- * Returns { value: null } when off, { value: N } when valid, or { error } when invalid.
- */
-function readTickControl(checkbox, input, subject = '') {
-    if (!checkbox?.checked) return { value: null };
-    const raw = input?.value.trim() ?? '';
-    const num = Number(raw);
-    if (raw === '' || !Number.isFinite(num) || !Number.isInteger(num) || num < MIN_TICK_EVERY || num > MAX_TICK_EVERY) {
-        const prefix = subject ? `${subject}: ` : '';
-        return { error: `${prefix}Tick update must be a whole number from ${MIN_TICK_EVERY} to ${MAX_TICK_EVERY} replies, or turn it off.` };
-    }
-    return { value: Math.round(num) };
-}
-
-/** Reads the Tick update draft of a Group item row for the current DOM (null when off). */
-function readGroupTickDraft(row) {
-    const checkbox = row?.querySelector('.hud-menu-group-tick-enabled');
-    const input = row?.querySelector('.hud-menu-group-tick-every');
-    if (!checkbox) return row?._tickEveryDraft ?? null;
-    if (!checkbox.checked) return null;
-    const raw = input?.value.trim() ?? '';
-    const num = Number(raw);
-    if (raw === '' || !Number.isFinite(num)) return row?._tickEveryDraft ?? DEFAULT_TICK_EVERY;
-    return Math.min(MAX_TICK_EVERY, Math.max(MIN_TICK_EVERY, Math.round(num)));
-}
-
-function tickSuffix(tracker) {
-    const every = Number(tracker?.tickEvery);
-    return tracker?.type !== 'image' && Number.isFinite(every) ? ` · tick ${Math.round(every)}` : '';
-}
-
 function barsOf(tracker) {
     return (Array.isArray(tracker?.bars) ? tracker.bars : [])
         .filter(bar => bar && typeof bar === 'object' && typeof bar.key === 'string' && bar.key);
@@ -280,7 +237,7 @@ function subjectSourceOf(tracker) {
     return source === 'fixed' || source === 'dynamic' ? source : 'single';
 }
 
-function trackerSummaryBody(tracker) {
+function trackerSummary(tracker) {
     if (tracker.type === 'group') {
         const children = groupChildrenOf(tracker);
         const counts = { text: 0, value: 0, list: 0, bar: 0, image: 0 };
@@ -331,11 +288,6 @@ function trackerSummaryBody(tracker) {
     }
     const fields = fieldsOf(tracker).length;
     return fields > 1 ? `Text · ${tracker.key} · ${fields} fields` : `Text · ${tracker.key}`;
-}
-
-/** Short one-line summary shown in Settings and in the tab editor list. */
-function trackerSummary(tracker) {
-    return trackerSummaryBody(tracker) + tickSuffix(tracker);
 }
 
 /**
@@ -2626,7 +2578,6 @@ export function createHudUI(root, options = {}) {
         setHidden(byId('hud_menu_tr_hscroll_field'), isImage);
         setHidden(byId('hud_menu_tr_bg_field'), isImage);
         setHidden(byId('hud_menu_tr_icon_field'), isImage);
-        setHidden(byId('hud_menu_tr_tick_field'), isImage);
         setHidden(byId('hud_menu_tr_delta_depth_field'), isList || isImage);
         setHidden(byId('hud_menu_tr_fixed_opts'), !isBar || source !== 'fixed');
         setHidden(byId('hud_menu_tr_dynamic_opts'), !isBar || source !== 'dynamic');
@@ -3681,10 +3632,6 @@ export function createHudUI(root, options = {}) {
             detail += ` · ${count} bar${count === 1 ? '' : 's'} · ${source}`;
         }
         if (Number.isFinite(row._fontSizeDraft)) detail += ` · ${row._fontSizeDraft}%`;
-        if (type !== 'image') {
-            const tick = readGroupTickDraft(row);
-            if (tick !== null) detail += ` · tick ${tick}`;
-        }
         summary.textContent = `${name} · ${detail}`;
     }
 
@@ -3842,46 +3789,6 @@ export function createHudUI(root, options = {}) {
         return field;
     }
 
-    function makeGroupTickField(row) {
-        const draft = row._tickEveryDraft ?? null;
-        const wrap = make('div', 'hud-menu-field hud-menu-group-tick');
-        const label = make('label', 'hud-menu-check');
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.className = 'hud-menu-group-tick-enabled';
-        checkbox.checked = draft !== null;
-        label.append(checkbox, document.createTextNode('Tick update'));
-
-        const tickRow = make('div', 'hud-menu-tick-row');
-        const everyLabel = make('span', '', 'Every');
-        const input = document.createElement('input');
-        input.type = 'number';
-        input.min = String(MIN_TICK_EVERY);
-        input.max = String(MAX_TICK_EVERY);
-        input.step = '1';
-        input.inputMode = 'numeric';
-        input.className = 'hud-menu-group-tick-every';
-        input.value = String(draft ?? DEFAULT_TICK_EVERY);
-        input.disabled = draft === null;
-        input.setAttribute('aria-label', 'Tick update every N replies');
-        tickRow.append(everyLabel, input, make('span', '', 'replies'));
-        wrap.append(
-            label,
-            tickRow,
-            make('div', 'hud-menu-hint', "Optional. Overrides the group's Tick update for this item: when on, the AI only outputs it every N replies (1 = every reply) and the HUD keeps the last value between updates."),
-        );
-        checkbox.addEventListener('change', () => {
-            updateTickControlState(checkbox, input);
-            row._tickEveryDraft = readGroupTickDraft(row);
-            updateGroupItemSummary(row);
-            setSheetError('');
-        });
-        input.addEventListener('input', () => {
-            row._tickEveryDraft = readGroupTickDraft(row);
-        });
-        return wrap;
-    }
-
     function renderGroupItemBody(row, type, data = {}) {
         row.querySelector('.hud-menu-group-body')?.remove();
         const validType = ['text', 'bar', 'value', 'list', 'image'].includes(type);
@@ -3908,14 +3815,12 @@ export function createHudUI(root, options = {}) {
                 pendingDataUrl: '',
             };
         }
-        if (type === 'image') row._tickEveryDraft = null;
-        else if (Object.hasOwn(data, 'tickEvery')) row._tickEveryDraft = normalizeTickEvery(data.tickEvery);
 
         const body = make('div', 'hud-menu-group-body');
         let initialSource = 'single';
         body.append(makeGroupNameField(row, type));
         if (type === 'image') body.append(makeGroupImageField(row));
-        else body.append(makeGroupIconField(row), makeGroupFontSizeField(row), makeGroupTickField(row));
+        else body.append(makeGroupIconField(row), makeGroupFontSizeField(row));
 
         if (type === 'image') {
             // An Image item only holds a picture and its border style.
@@ -4087,7 +3992,6 @@ export function createHudUI(root, options = {}) {
         row._originalLabel = typeof child.label === 'string' ? child.label : '';
         row._groupNameDraft = row._originalLabel;
         row._fontSizeDraft = normalizeFontSize(child.fontSize, null);
-        row._tickEveryDraft = normalizeTickEvery(child.tickEvery);
         row._originalSubject = child.subject
             ? { ...child.subject, names: [...(child.subject.names ?? [])] }
             : null;
@@ -4124,10 +4028,9 @@ export function createHudUI(root, options = {}) {
             if (draft !== undefined) row._groupNameDraft = draft;
             const fontSelect = row.querySelector('.hud-menu-group-font-size');
             if (fontSelect) row._fontSizeDraft = readFontSizeSelect(fontSelect, { allowDefault: true });
-            row._tickEveryDraft = readGroupTickDraft(row);
             setSheetError('');
             row._collapsed = false;
-            renderGroupItemBody(row, select.value, { label: row._groupNameDraft, fontSize: row._fontSizeDraft, tickEvery: row._tickEveryDraft });
+            renderGroupItemBody(row, select.value, { label: row._groupNameDraft, fontSize: row._fontSizeDraft });
             updateGroupRemoveButtons();
         });
 
@@ -4261,13 +4164,6 @@ export function createHudUI(root, options = {}) {
                 item.emoji = emoji;
                 item.iconPath = emoji ? '' : (typeof iconState.iconPath === 'string' ? iconState.iconPath : '');
                 if (!emoji && iconState.pendingBase64) item.pendingIconBase64 = iconState.pendingBase64;
-                const tickResult = readTickControl(
-                    row.querySelector('.hud-menu-group-tick-enabled'),
-                    row.querySelector('.hud-menu-group-tick-every'),
-                    label,
-                );
-                if (tickResult.error) return { error: tickResult.error };
-                if (tickResult.value !== null) item.tickEvery = tickResult.value;
             }
 
             if (type === 'image') {
@@ -4362,10 +4258,6 @@ export function createHudUI(root, options = {}) {
         byId('hud_menu_tr_key').placeholder = 'auto';
         byId('hud_menu_tr_file').value = '';
         byId('hud_menu_tr_hscroll').checked = tracker?.hScroll === true;
-        const trackerTick = normalizeTickEvery(tracker?.tickEvery);
-        byId('hud_menu_tr_tick_enabled').checked = trackerTick !== null;
-        byId('hud_menu_tr_tick_every').value = String(trackerTick ?? DEFAULT_TICK_EVERY);
-        updateTickControlState(byId('hud_menu_tr_tick_enabled'), byId('hud_menu_tr_tick_every'));
         const trackerDepth = Number(tracker?.deltaDepth);
         byId('hud_menu_tr_delta_depth').value = String(Number.isFinite(trackerDepth) ? trackerDepth : DEFAULT_DELTA_DEPTH);
         byId('hud_menu_tr_unit').value = tracker?.type === 'value' && typeof tracker.unit === 'string' ? tracker.unit : '';
@@ -4463,15 +4355,6 @@ export function createHudUI(root, options = {}) {
             }
             deltaDepth = Math.round(depthValue);
         }
-
-        const tickResult = type === 'image'
-            ? { value: null }
-            : readTickControl(byId('hud_menu_tr_tick_enabled'), byId('hud_menu_tr_tick_every'));
-        if (tickResult.error) {
-            setSheetError(tickResult.error);
-            return;
-        }
-        const tickEvery = tickResult.value;
 
         const isValueType = type === 'value';
         const unit = isValueType
@@ -4776,8 +4659,6 @@ export function createHudUI(root, options = {}) {
         if (isImageType) {
             data.imagePath = imagePath;
             data.imageBorder = currentSheet.image.border === 'round' ? 'round' : 'normal';
-        } else if (tickEvery !== null) {
-            data.tickEvery = tickEvery;
         }
         if (isValueType) {
             data.unit = unit;
@@ -4797,7 +4678,6 @@ export function createHudUI(root, options = {}) {
                 delete existing.tracker.imagePath;
                 delete existing.tracker.imageBorder;
             }
-            if (isImageType || tickEvery === null) delete existing.tracker.tickEvery;
             if (type === 'group') {
                 const groupLayout = normalizeGroupLayout(existing.tracker.groupLayout, childrenData);
                 if (Object.keys(groupLayout.items).length > 0) existing.tracker.groupLayout = groupLayout;
@@ -5109,9 +4989,6 @@ export function createHudUI(root, options = {}) {
         on('hud_menu_tr_save', 'click', saveTracker);
         on('hud_menu_sheet_backdrop', 'click', closeTrackerSheet);
 
-        on('hud_menu_tr_tick_enabled', 'change', () => {
-            updateTickControlState(byId('hud_menu_tr_tick_enabled'), byId('hud_menu_tr_tick_every'));
-        });
         on('hud_menu_tr_type', 'click', (event) => {
             const button = event.target.closest('.hud-menu-seg-btn');
             if (!button || !sheet) return;

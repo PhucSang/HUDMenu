@@ -30,12 +30,10 @@ import {
     MAX_PROMPT_LENGTH,
     MAX_SUBJECTS,
     MAX_TAB_NAME_LENGTH,
-    MAX_TICK_EVERY,
     MAX_UNIT_LENGTH,
     METER_COLORS,
     MIN_DELTA_DEPTH,
     MIN_FONT_SIZE,
-    MIN_TICK_EVERY,
     MODULE_NAME,
     SUBJECT_SOURCES,
     TRACKER_TYPES,
@@ -178,19 +176,6 @@ export function makeUniqueKey(base, taken) {
 function toFiniteNumber(value, fallback) {
     const num = typeof value === 'number' ? value : Number(value);
     return Number.isFinite(num) ? num : fallback;
-}
-
-/**
- * Normalizes the optional Tick update period of a tracker or Group item.
- * Returns null when off; otherwise a whole number clamped to MIN..MAX tick replies.
- * @param {any} value
- * @returns {number | null}
- */
-export function normalizeTickEvery(value) {
-    if (value === null || value === undefined || value === '') return null;
-    const num = typeof value === 'number' ? value : Number(value);
-    if (!Number.isFinite(num)) return null;
-    return Math.min(MAX_TICK_EVERY, Math.max(MIN_TICK_EVERY, Math.round(num)));
 }
 
 /**
@@ -467,8 +452,6 @@ export function normalizeGroupChildren(rawChildren) {
             child.iconPath = emoji ? '' : (typeof rawChild.iconPath === 'string' ? rawChild.iconPath : '');
             const fontSize = normalizeFontSize(rawChild.fontSize, null);
             if (fontSize !== null) child.fontSize = fontSize;
-            const tickEvery = normalizeTickEvery(rawChild.tickEvery);
-            if (tickEvery !== null) child.tickEvery = tickEvery;
         }
         if (type === 'value') {
             child.unit = normalizeValueUnit(rawChild.unit);
@@ -637,9 +620,6 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
         tracker.imageBorder = IMAGE_BORDERS.includes(raw.imageBorder) ? raw.imageBorder : 'normal';
         tracker.emoji = '';
         tracker.iconPath = '';
-    } else {
-        const tickEvery = normalizeTickEvery(raw.tickEvery);
-        if (tickEvery !== null) tracker.tickEvery = tickEvery;
     }
     if (type === 'group') {
         const groupLayout = normalizeGroupLayout(raw.groupLayout, tracker.children);
