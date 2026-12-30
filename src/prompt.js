@@ -1,4 +1,5 @@
 import { HUD_FENCE } from './config.js';
+import { hasTickUpdate } from './tick.js';
 
 function oneLine(text) {
     return String(text ?? '')
@@ -357,16 +358,44 @@ export function currentValuesOf(trackers, values) {
  * @param {Record<string, any>} [values] latest values from the chat, echoed back to the AI
  * @returns {string}
  */
-export function buildHudPrompt(trackers, values) {
+export function buildHudPrompt(trackers, values, tickDue) {
     const enabled = (Array.isArray(trackers) ? trackers : [])
         .filter(tracker => tracker && tracker.enabled !== false && !isDecorativeTracker(tracker));
     if (enabled.length === 0) return '';
 
-    const skeleton = {};
+    // Tick update: only ask for the trackers / Group items that are due this reply.
+    const dueEntries = tickDue && typeof tickDue === 'object' && !Array.isArray(tickDue) ? tickDue : null;
+    const hasTick = enabled.some(hasTickUpdate);
+    const dueTrackers = [];
     for (const tracker of enabled) {
+        const entry = dueEntries ? dueEntries[tracker.key] : null;
+        if (tracker.type === 'group') {
+            if (!entry) {
+                dueTrackers.push(tracker);
+                continue;
+            }
+            if (entry.due === false) continue;
+            const children = trackedChildrenOf(tracker);
+            const dueChildren = children.filter(child => entry.children?.[child.key] !== false);
+            if (children.length > 0 && dueChildren.length === 0) continue;
+            dueTrackers.push(dueChildren.length === children.length ? tracker : { ...tracker, children: dueChildren });
+        } else {
+            if (entry && entry.due === false) continue;
+            dueTrackers.push(tracker);
+        }
+    }
+    if (dueTrackers.length === 0) {
+        return [
+            '[HUD Menu - hidden tracker]',
+            'No tracker updates are due in this reply (Tick update). Do not output a hud-menu code block in this reply.',
+        ].join('\n');
+    }
+
+    const skeleton = {};
+    for (const tracker of dueTrackers) {
         skeleton[tracker.key] = skeletonValue(tracker);
     }
-    const current = currentValuesOf(enabled, values);
+    const current = currentValuesOf(dueTrackers, values);
     const hasCurrent = Object.keys(current).length > 0;
 
     const lines = [];
@@ -380,6 +409,9 @@ export function buildHudPrompt(trackers, values) {
     lines.push('');
     lines.push('Rules:');
     lines.push('- Include every key listed below in every block, using the same key names.');
+    if (hasTick) {
+        lines.push('- Only the keys listed below are due in this reply (Tick update). Do not add any other tracker or group item key, even if earlier replies included it.');
+    }
     lines.push('- "text" keys: a string of any length (use \\n for line breaks). The tracker\'s instructions define what to write and how long.');
     lines.push('- "text" keys with several fields: an object whose keys are the field keys listed below; each value is a string of any length.');
     lines.push('- Progress-bar keys with no subjects: a plain JSON number for a one-bar tracker, or an object of plain JSON numbers keyed by the bar keys listed below for a multi-bar tracker.');
@@ -401,7 +433,7 @@ export function buildHudPrompt(trackers, values) {
     lines.push('');
     lines.push('Trackers:');
 
-    for (const tracker of enabled) {
+    for (const tracker of dueTrackers) {
         const label = oneLine(tracker.label) || tracker.key;
         const prompt = oneLine(tracker.prompt) || label;
         lines.push(`- "${tracker.key}" | ${label} (${describeKind(tracker)}): ${prompt}`);

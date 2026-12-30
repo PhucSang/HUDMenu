@@ -172,6 +172,16 @@ An **Image** tracker is a decorative picture block for a tab — for example a c
 
 Older settings are migrated automatically: `text` and `prose` become **Text**; `number` with display *value* becomes **Value** (keeping its unit and Show change flag); `number` with display *bar* and `subject` trackers become **Progress bar**. For Text trackers, include units in the prompt or as part of the text value; use a Value tracker when you want a unit appended automatically.
 
+### Tick update
+
+**Tick update** asks the AI to write a tracker only once every few replies instead of on every turn — useful for values that change slowly, since it shortens the hidden block and saves output tokens. Tick **Tick update** in the tracker editor and set **Every** to a whole number from 1 to 50 replies (1 = every reply). It is available for every tracker type except **Image**.
+
+- Inside a **Group**, each item can also have its own Tick update. An item with Tick update follows its own interval; an item without one follows the Group's Tick update. Turning it off on an item falls back to the Group setting, while **1** updates that item on every reply even if the rest of the Group waits.
+- The HUD counts the AI replies in the chat. A ticked tracker (or Group item) is requested on the first reply, then again after N replies have passed since the last reply that carried a valid value. A turn that was skipped stays due on the following reply, so an ignored update is not lost.
+- The hidden prompt lists only the trackers and Group items that are due for this reply and tells the AI not to include any other key. When nothing is due, the prompt asks the AI not to output a `hud-menu` block at all for that reply.
+- Between updates the HUD keeps showing the last value without a warning. A reply that was due but left the key out still warns, and an invalid value always warns.
+- Tick update is saved with the tracker and travels with profiles on export and import.
+
 ### Change indicators
 
 Any text field, progress bar or Value tracker (not List entries) can show how much its numeric value changed since an earlier AI reply — a green **↑ +N** when it went up and a red **↓ -N** when it went down. It's purely visual and doesn't change the prompt or what the AI sends.

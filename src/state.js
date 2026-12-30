@@ -1,6 +1,7 @@
 import { extractLastHudData } from './parser.js';
 import { cleanSubjectName, subjectNameKey } from './subjects.js';
 import { DEFAULT_DELTA_DEPTH, MAX_DELTA_DEPTH, MAX_LIST_ENTRIES, MIN_DELTA_DEPTH } from './config.js';
+import { tickEveryOf } from './tick.js';
 
 function toFiniteNumber(value) {
     if (typeof value === 'number') return Number.isFinite(value) ? value : null;
@@ -491,7 +492,7 @@ function childValueIssue(child, raw) {
     return isTextFieldGroup(child) ? textGroupValueIssue(raw, child) : textValueIssue(raw, child);
 }
 
-function groupIssue(parsed, tracker) {
+function groupIssue(parsed, tracker, isChildDue = () => true) {
     if (parsed.status === 'invalid') return 'invalid';
     if (parsed.status !== 'ok') return 'missing';
     if (!Object.hasOwn(parsed.data, tracker.key)) return 'missing';
@@ -505,17 +506,94 @@ function groupIssue(parsed, tracker) {
     for (const child of children) {
         if (!child || typeof child.key !== 'string') continue;
         if (child.type === 'image') continue;
+        const due = isChildDue(child) !== false;
         if (!Object.hasOwn(rawGroup, child.key)) {
-            anyMissing = true;
+            if (due) anyMissing = true;
             continue;
         }
         const issue = childValueIssue(child, rawGroup[child.key]);
         if (issue === 'invalid') anyInvalid = true;
-        else if (issue === 'missing') anyMissing = true;
+        else if (issue === 'missing' && due) anyMissing = true;
     }
     if (anyInvalid) return 'invalid';
     if (anyMissing) return 'missing';
     return null;
+}
+
+/* ---------- Tick update schedules ---------- */
+
+function trackerBlockValid(tracker, parsed) {
+    if (!parsed || parsed.status !== 'ok' || !isPlainObject(parsed.data)) return false;
+    if (!Object.hasOwn(parsed.data, tracker.key)) return false;
+    const raw = parsed.data[tracker.key];
+    if (tracker.type === 'text') {
+        return (isTextFieldGroup(tracker) ? textGroupValueIssue(raw, tracker) : textValueIssue(raw, tracker)) === null;
+    }
+    if (tracker.type === 'list') return listValueIssue(raw, tracker) === null;
+    if (tracker.type === 'value') return coerceTrackerValue(tracker, raw).ok;
+    if (tracker.type === 'bar') {
+        const source = tracker.subject?.source ?? 'single';
+        return source === 'single' ? singleBarValueIssue(raw, tracker) === null : subjectBarValueIssue(raw) === null;
+    }
+    return false;
+}
+
+function childBlockValid(tracker, child, parsed) {
+    if (!parsed || parsed.status !== 'ok' || !isPlainObject(parsed.data)) return false;
+    const rawGroup = parsed.data[tracker.key];
+    if (!isPlainObject(rawGroup) || !Object.hasOwn(rawGroup, child.key)) return false;
+    return childValueIssue(child, rawGroup[child.key]) === null;
+}
+
+function lastValidReplyOrdinal(replyIndexes, parsedAt, isValid, startOrdinal) {
+    for (let r = Math.min(startOrdinal, replyIndexes.length - 1); r >= 0; r--) {
+        if (isValid(parsedAt(replyIndexes[r]))) return r;
+    }
+    return -1;
+}
+
+/**
+ * True when the next AI reply should request this scope again: no valid value yet, or at
+ * least `every - 1` replies have passed since the last reply that held a valid value.
+ */
+function isNextReplyDue(replyIndexes, parsedAt, every, isValid) {
+    if (every === null) return true;
+    const last = lastValidReplyOrdinal(replyIndexes, parsedAt, isValid, replyIndexes.length - 1);
+    if (last < 0) return true;
+    return (replyIndexes.length - 1 - last) >= every - 1;
+}
+
+/** True when the newest AI reply in the chat was a scheduled update turn for this scope. */
+function wasNewestReplyDue(replyIndexes, parsedAt, every, isValid) {
+    if (every === null) return true;
+    const lastBefore = lastValidReplyOrdinal(replyIndexes, parsedAt, isValid, replyIndexes.length - 2);
+    if (lastBefore < 0) return true;
+    const between = replyIndexes.length - lastBefore - 2;
+    return between >= every - 1;
+}
+
+function assistantReplyIndexes(chat) {
+    const indexes = [];
+    for (let i = 0; i < chat.length; i++) {
+        if (isAssistantReply(chat[i])) indexes.push(i);
+    }
+    return indexes;
+}
+
+function createParsedAt(chat) {
+    const cache = new Map();
+    return (index) => {
+        if (cache.has(index)) return cache.get(index);
+        const message = chat[index];
+        const parsed = extractLastHudData(typeof message?.mes === 'string' ? message.mes : '');
+        cache.set(index, parsed);
+        return parsed;
+    };
+}
+
+function trackedGroupChildren(tracker) {
+    return (Array.isArray(tracker?.children) ? tracker.children : [])
+        .filter(child => child && typeof child.key === 'string' && child.key && child.type !== 'image');
 }
 
 function emptyChildState(child) {
@@ -690,46 +768,58 @@ function computeCoreState(chat, trackers) {
 
     if (!Array.isArray(chat)) return state;
 
-    let newestReply = null;
-    for (let i = chat.length - 1; i >= 0; i--) {
-        if (isAssistantReply(chat[i])) {
-            newestReply = chat[i];
-            break;
-        }
-    }
-    if (!newestReply) return state;
-
-    const newestParsed = extractLastHudData(typeof newestReply.mes === 'string' ? newestReply.mes : '');
+    const replyIndexes = assistantReplyIndexes(chat);
+    if (replyIndexes.length === 0) return state;
+    const parsedAt = createParsedAt(chat);
+    const newestParsed = parsedAt(replyIndexes[replyIndexes.length - 1]);
     state.lastReplyStatus = newestParsed.status;
+
+    const newestDue = (every, isValid) => every === null
+        ? true
+        : wasNewestReplyDue(replyIndexes, parsedAt, every, isValid);
+    const recordIssue = (key, issue, due) => {
+        if (!issue) return;
+        // A Tick update scope that is not due this reply is expected to be absent: no warning.
+        if (issue === 'missing' && !due) return;
+        state.warnings[key] = issue;
+    };
 
     for (const tracker of textTrackers) {
         const issue = textIssue(newestParsed, tracker);
-        if (issue) state.warnings[tracker.key] = issue;
+        recordIssue(tracker.key, issue, newestDue(tickEveryOf(tracker), parsed => trackerBlockValid(tracker, parsed)));
     }
     for (const tracker of textGroupTrackers) {
         const issue = textGroupIssue(newestParsed, tracker);
-        if (issue) state.warnings[tracker.key] = issue;
+        recordIssue(tracker.key, issue, newestDue(tickEveryOf(tracker), parsed => trackerBlockValid(tracker, parsed)));
     }
     for (const tracker of listTrackers) {
         const issue = listIssue(newestParsed, tracker);
-        if (issue) state.warnings[tracker.key] = issue;
+        recordIssue(tracker.key, issue, newestDue(tickEveryOf(tracker), parsed => trackerBlockValid(tracker, parsed)));
     }
     for (const tracker of valueTrackers) {
         const issue = valueIssue(newestParsed, tracker);
-        if (issue) state.warnings[tracker.key] = issue;
+        recordIssue(tracker.key, issue, newestDue(tickEveryOf(tracker), parsed => trackerBlockValid(tracker, parsed)));
     }
     for (const tracker of singleBarTrackers) {
         const issue = singleBarIssue(newestParsed, tracker);
-        if (issue) state.warnings[tracker.key] = issue;
+        recordIssue(tracker.key, issue, newestDue(tickEveryOf(tracker), parsed => trackerBlockValid(tracker, parsed)));
     }
     for (const tracker of subjectBarTrackers) {
         state.values[tracker.key] = resolveSubjectValues(chat, tracker);
         const issue = subjectBarIssue(newestParsed, tracker);
-        if (issue) state.warnings[tracker.key] = issue;
+        recordIssue(tracker.key, issue, newestDue(tickEveryOf(tracker), parsed => trackerBlockValid(tracker, parsed)));
     }
     for (const tracker of groupTrackers) {
-        const issue = groupIssue(newestParsed, tracker);
-        if (issue) state.warnings[tracker.key] = issue;
+        const groupEvery = tickEveryOf(tracker);
+        const tracked = trackedGroupChildren(tracker);
+        const childDue = new Map();
+        for (const child of tracked) {
+            const every = tickEveryOf(child) ?? groupEvery;
+            childDue.set(child.key, newestDue(every, parsed => childBlockValid(tracker, child, parsed)));
+        }
+        const groupDue = tracked.length === 0 || tracked.some(child => childDue.get(child.key) !== false);
+        const issue = groupIssue(newestParsed, tracker, child => childDue.get(child.key) !== false);
+        recordIssue(tracker.key, issue, groupDue);
         for (const child of Array.isArray(tracker.children) ? tracker.children : []) {
             if (!child || typeof child.key !== 'string' || !child.key) continue;
             if (child.type === 'bar' && (child.subject?.source ?? 'single') !== 'single') {
@@ -749,11 +839,8 @@ function computeCoreState(chat, trackers) {
     const resolvedValues = new Set();
     const resolvedBars = new Map(singleBarTrackers.map(tracker => [tracker.key, new Set()]));
 
-    for (let i = chat.length - 1; i >= 0; i--) {
-        const message = chat[i];
-        if (!isAssistantReply(message)) continue;
-
-        const { status, data } = extractLastHudData(typeof message.mes === 'string' ? message.mes : '');
+    for (let r = replyIndexes.length - 1; r >= 0; r--) {
+        const { status, data } = parsedAt(replyIndexes[r]);
         if (status !== 'ok') continue;
 
         for (const tracker of textTrackers) {
@@ -920,6 +1007,49 @@ function computeCoreState(chat, trackers) {
     }
 
     return state;
+}
+
+/**
+ * Computes which trackers and Group items are due to be requested from the AI in the NEXT
+ * reply, according to Tick update (`tickEvery`). Trackers and items without Tick update are
+ * always due. A Group item follows its own `tickEvery` when set, otherwise the Group
+ * tracker's `tickEvery`.
+ *
+ * @param {any[]} chat
+ * @param {object[]} trackers
+ * @returns {Record<string, { due: boolean, children?: Record<string, boolean> }>}
+ */
+export function computeTickDue(chat, trackers) {
+    const messages = Array.isArray(chat) ? chat : [];
+    const replyIndexes = assistantReplyIndexes(messages);
+    const parsedAt = createParsedAt(messages);
+    const result = {};
+    for (const tracker of Array.isArray(trackers) ? trackers : []) {
+        if (!tracker || typeof tracker.key !== 'string' || !tracker.key) continue;
+        if (isDecorativeTracker(tracker)) continue;
+        if (tracker.type === 'group') {
+            const groupEvery = tickEveryOf(tracker);
+            const children = trackedGroupChildren(tracker);
+            const childDue = {};
+            let anyDue = false;
+            for (const child of children) {
+                const every = tickEveryOf(child) ?? groupEvery;
+                const due = every === null
+                    ? true
+                    : isNextReplyDue(replyIndexes, parsedAt, every, parsed => childBlockValid(tracker, child, parsed));
+                childDue[child.key] = due;
+                if (due) anyDue = true;
+            }
+            result[tracker.key] = { due: children.length === 0 ? true : anyDue, children: childDue };
+        } else {
+            const every = tickEveryOf(tracker);
+            const due = every === null
+                ? true
+                : isNextReplyDue(replyIndexes, parsedAt, every, parsed => trackerBlockValid(tracker, parsed));
+            result[tracker.key] = { due };
+        }
+    }
+    return result;
 }
 
 /* ---------- Change indicator (scan depth) ---------- */
