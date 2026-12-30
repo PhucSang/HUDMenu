@@ -1,9 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { FONT_SIZE_OPTIONS, MAX_FONT_SIZE, MIN_FONT_SIZE } from '../src/config.js';
 import { normalizeFontSize, normalizeSettings, normalizeTracker } from '../src/store.js';
 
-test('normalizeFontSize defaults to 100 and clamps to 50-250', () => {
+test('normalizeFontSize defaults to 100 and clamps to 25-250', () => {
+    assert.equal(MIN_FONT_SIZE, 25);
+    assert.equal(MAX_FONT_SIZE, 250);
+    assert.ok(FONT_SIZE_OPTIONS.includes(25));
+    assert.ok(FONT_SIZE_OPTIONS.includes(50));
+    assert.ok(FONT_SIZE_OPTIONS.includes(100));
     assert.equal(normalizeFontSize(undefined), 100);
     assert.equal(normalizeFontSize(null), 100);
     assert.equal(normalizeFontSize(''), 100);
@@ -11,7 +17,9 @@ test('normalizeFontSize defaults to 100 and clamps to 50-250', () => {
     assert.equal(normalizeFontSize(130), 130);
     assert.equal(normalizeFontSize('115'), 115);
     assert.equal(normalizeFontSize(129.6), 130);
-    assert.equal(normalizeFontSize(10), 50);
+    assert.equal(normalizeFontSize(25), 25);
+    assert.equal(normalizeFontSize(50), 50);
+    assert.equal(normalizeFontSize(10), 25);
     assert.equal(normalizeFontSize(999), 250);
     assert.equal(normalizeFontSize(undefined, null), null);
     assert.equal(normalizeFontSize('', null), null);
@@ -25,7 +33,7 @@ test('normalizeTracker stores a normalized fontSize on every tracker', () => {
     assert.equal(large.fontSize, 150);
 
     const clamped = normalizeTracker({ key: 'mood', label: 'Mood', type: 'text', fontSize: 5 });
-    assert.equal(clamped.fontSize, 50);
+    assert.equal(clamped.fontSize, 25);
 });
 
 test('Group items keep their own font size and otherwise inherit from the group', () => {
@@ -56,7 +64,7 @@ test('Group items keep their own font size and otherwise inherit from the group'
     assert.equal('fontSize' in name, false);
     assert.equal(money.fontSize, 80);
     assert.equal(quests.fontSize, 175);
-    assert.equal(hp.fontSize, 50);
+    assert.equal(hp.fontSize, 25);
     // An explicit 100% overrides the group setting, so it must stay on the item.
     assert.equal(text100.fontSize, 100);
 });

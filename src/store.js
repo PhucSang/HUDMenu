@@ -15,6 +15,7 @@ import {
     DEFAULT_FONT_SIZE,
     DEFAULT_LIST_FIELDS,
     DEFAULT_SETTINGS,
+    IMAGE_BORDERS,
     LEGACY_DEFAULT_KEEP_REPLIES,
     MAX_BARS,
     MAX_DELTA_DEPTH,
@@ -411,8 +412,8 @@ export function normalizeListFields(raw) {
 }
 
 /**
- * Normalizes the child items of a Group tracker. Every item is a Text, Value, List or
- * Progress bar tracker without its own prompt; its key is unique inside the group.
+ * Normalizes the child items of a Group tracker. Every item is a Text, Value, List,
+ * Progress bar or Image block without its own prompt; its key is unique inside the group.
  * @param {any} rawChildren
  */
 export function normalizeGroupChildren(rawChildren) {
@@ -421,10 +422,10 @@ export function normalizeGroupChildren(rawChildren) {
 
     for (const rawChild of Array.isArray(rawChildren) ? rawChildren : []) {
         if (!rawChild || typeof rawChild !== 'object' || Array.isArray(rawChild)) continue;
-        const type = ['text', 'bar', 'value', 'list'].includes(rawChild.type) ? rawChild.type : '';
+        const type = ['text', 'bar', 'value', 'list', 'image'].includes(rawChild.type) ? rawChild.type : '';
         if (!type) continue;
 
-        const fallbackLabel = { bar: 'Bar', text: 'Text', value: 'Value', list: 'List' }[type];
+        const fallbackLabel = { bar: 'Bar', text: 'Text', value: 'Value', list: 'List', image: 'Image' }[type];
         const rawLabel = typeof rawChild.label === 'string' ? rawChild.label.trim() : '';
         const label = (rawLabel || fallbackLabel).slice(0, MAX_LABEL_LENGTH);
         let key = isValidKey(rawChild.key) ? rawChild.key : slugify(label);
@@ -438,13 +439,24 @@ export function normalizeGroupChildren(rawChildren) {
             fields: type === 'text' ? normalizeTextFields(rawChild) : type === 'list' ? normalizeListFields(rawChild) : [],
             bars: type === 'bar' ? normalizeBars(rawChild) : [],
             subject: normalizeSubjectConfig(rawChild, type),
+            emoji: '',
+            iconPath: '',
         };
+        if (type === 'image') {
+            // An Image item is decoration only: it has no value, no prompt and no icon of its own.
+            child.imagePath = typeof rawChild.imagePath === 'string' ? rawChild.imagePath : '';
+            child.imageBorder = IMAGE_BORDERS.includes(rawChild.imageBorder) ? rawChild.imageBorder : 'normal';
+        } else {
+            const emoji = typeof rawChild.emoji === 'string' ? rawChild.emoji.trim().slice(0, MAX_EMOJI_LENGTH) : '';
+            child.emoji = emoji;
+            child.iconPath = emoji ? '' : (typeof rawChild.iconPath === 'string' ? rawChild.iconPath : '');
+            const fontSize = normalizeFontSize(rawChild.fontSize, null);
+            if (fontSize !== null) child.fontSize = fontSize;
+        }
         if (type === 'value') {
             child.unit = normalizeValueUnit(rawChild.unit);
             if (rawChild.showDelta === true) child.showDelta = true;
         }
-        const fontSize = normalizeFontSize(rawChild.fontSize, null);
-        if (fontSize !== null) child.fontSize = fontSize;
         children.push(child);
         if (children.length >= MAX_GROUP_ITEMS) break;
     }
@@ -564,11 +576,12 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
         ? raw.label.trim().slice(0, MAX_LABEL_LENGTH)
         : 'Tracker';
 
-    /** @type {'text' | 'list' | 'bar' | 'group' | 'value'} */
+    /** @type {'text' | 'list' | 'bar' | 'group' | 'value' | 'image'} */
     let type;
     if (raw.type === 'group') type = 'group';
     else if (raw.type === 'list') type = 'list';
     else if (raw.type === 'value') type = 'value';
+    else if (raw.type === 'image') type = 'image';
     else if (raw.type === 'bar' || raw.type === 'subject') type = 'bar';
     else if (raw.type === 'number') type = raw.display === 'bar' ? 'bar' : 'value';
     else type = 'text';
@@ -600,6 +613,13 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
     if (type === 'value') {
         tracker.unit = normalizeValueUnit(raw.unit);
         if (raw.showDelta === true) tracker.showDelta = true;
+    }
+    if (type === 'image') {
+        // An Image block is decoration only: no prompt, no value and no icon of its own.
+        tracker.imagePath = typeof raw.imagePath === 'string' ? raw.imagePath : '';
+        tracker.imageBorder = IMAGE_BORDERS.includes(raw.imageBorder) ? raw.imageBorder : 'normal';
+        tracker.emoji = '';
+        tracker.iconPath = '';
     }
     if (type === 'group') {
         const groupLayout = normalizeGroupLayout(raw.groupLayout, tracker.children);
@@ -940,7 +960,8 @@ export function deleteProfile(settings, profileId) {
 }
 
 /**
- * Every uploaded icon file referenced by any profile (tracker icons and field icons).
+ * Every uploaded icon file referenced by any profile (tracker icons, field icons, Group item
+ * icons and Image blocks).
  * @param {object} settings
  */
 export function allIconPaths(settings) {
@@ -960,7 +981,10 @@ export function allIconPaths(settings) {
                 for (const field of Array.isArray(item?.fields) ? item.fields : []) {
                     if (typeof field?.iconPath === 'string' && field.iconPath) paths.add(field.iconPath);
                 }
+                if (typeof item?.imagePath === 'string' && item.imagePath) paths.add(item.imagePath);
                 for (const child of Array.isArray(item?.children) ? item.children : []) {
+                    if (typeof child?.iconPath === 'string' && child.iconPath) paths.add(child.iconPath);
+                    if (typeof child?.imagePath === 'string' && child.imagePath) paths.add(child.imagePath);
                     for (const field of Array.isArray(child?.fields) ? child.fields : []) {
                         if (typeof field?.iconPath === 'string' && field.iconPath) paths.add(field.iconPath);
                     }

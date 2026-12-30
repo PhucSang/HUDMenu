@@ -64,6 +64,10 @@ export function defaultSize(tracker, width = REFERENCE_LAYOUT_WIDTH) {
         return { w: full, h: rowsToPx(rows) };
     }
     if (tracker?.type === 'value') return { w: full, h: rowsToPx(2) };
+    if (tracker?.type === 'image') {
+        // Image blocks start full width with a banner-like height; resize them in Customize layout.
+        return { w: full, h: rowsToPx(2) };
+    }
     if (tracker?.type === 'bar') {
         const bars = Math.max(1, Number(tracker.barCount) || 1);
         const rows = 2 + Math.ceil(Math.max(0, bars - 3) / 2);

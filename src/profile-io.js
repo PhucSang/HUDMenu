@@ -8,8 +8,8 @@ export const PROFILE_EXPORT_FORMAT = 'hud-menu-profile';
 export const PROFILE_EXPORT_VERSION = 1;
 
 /**
- * Lists every uploaded image path referenced by a profile's tabs, trackers, fields
- * and backgrounds (insertion order, no duplicates).
+ * Lists every uploaded image path referenced by a profile's tabs, trackers, fields,
+ * Group items, Image blocks and backgrounds (insertion order, no duplicates).
  * @param {{ tabs?: any[] } | null | undefined} profile
  * @returns {string[]}
  */
@@ -23,11 +23,14 @@ export function collectProfileFilePaths(profile) {
         add(tab?.background?.path);
         for (const item of Array.isArray(tab?.items) ? tab.items : []) {
             add(item?.iconPath);
+            add(item?.imagePath);
             add(item?.background?.card?.path);
             add(item?.background?.header?.path);
             add(item?.background?.body?.path);
             for (const field of Array.isArray(item?.fields) ? item.fields : []) add(field?.iconPath);
             for (const child of Array.isArray(item?.children) ? item.children : []) {
+                add(child?.iconPath);
+                add(child?.imagePath);
                 for (const field of Array.isArray(child?.fields) ? child.fields : []) add(field?.iconPath);
             }
         }
@@ -131,7 +134,7 @@ export function parseProfileImport(text) {
 
 /**
  * Replaces every image path found in `pathMap` inside a profile (tabs, trackers,
- * fields, group item fields and background slots). Mutates and returns `profile`.
+ * fields, Group item icons / images and background slots). Mutates and returns `profile`.
  * @param {any} profile
  * @param {Map<string, string>} pathMap old path -> new path
  */
@@ -144,6 +147,7 @@ export function remapProfileFilePaths(profile, pathMap) {
         for (const item of Array.isArray(tab.items) ? tab.items : []) {
             if (!item || typeof item !== 'object') continue;
             if (typeof item.iconPath === 'string') item.iconPath = remap(item.iconPath);
+            if (typeof item.imagePath === 'string') item.imagePath = remap(item.imagePath);
             if (item.background && typeof item.background === 'object') {
                 for (const slot of ['card', 'header', 'body']) {
                     if (item.background[slot] && typeof item.background[slot] === 'object') {
@@ -155,7 +159,10 @@ export function remapProfileFilePaths(profile, pathMap) {
                 if (field && typeof field.iconPath === 'string') field.iconPath = remap(field.iconPath);
             }
             for (const child of Array.isArray(item.children) ? item.children : []) {
-                for (const field of Array.isArray(child?.fields) ? child.fields : []) {
+                if (!child || typeof child !== 'object') continue;
+                if (typeof child.iconPath === 'string') child.iconPath = remap(child.iconPath);
+                if (typeof child.imagePath === 'string') child.imagePath = remap(child.imagePath);
+                for (const field of Array.isArray(child.fields) ? child.fields : []) {
                     if (field && typeof field.iconPath === 'string') field.iconPath = remap(field.iconPath);
                 }
             }

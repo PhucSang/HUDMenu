@@ -665,10 +665,17 @@
 }
 
 #hud_menu_root .hud-menu-meter-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     min-width: 0;
     white-space: normal;
     overflow-wrap: anywhere;
     opacity: 0.78;
+}
+
+#hud_menu_root .hud-menu-meter-label-text {
+    min-width: 0;
 }
 
 #hud_menu_root .hud-menu-meter-value {
@@ -2108,6 +2115,9 @@
 }
 
 #hud_menu_root .hud-menu-group-item-title {
+    display: flex;
+    align-items: center;
+    gap: 5px;
     font-size: calc(11px * var(--hud-font-scale, 1));
     font-weight: 600;
     line-height: 1.2;
@@ -2116,6 +2126,82 @@
     opacity: 0.62;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+}
+
+#hud_menu_root .hud-menu-group-item-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    line-height: 1;
+    letter-spacing: 0;
+    text-transform: none;
+    overflow: hidden;
+}
+
+#hud_menu_root img.hud-menu-group-item-icon {
+    object-fit: contain;
+    border-radius: 4px;
+}
+
+#hud_menu_root .hud-menu-group-item-title-text {
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* ---------- Image blocks (decorative, no header or value) ---------- */
+
+#hud_menu_root .hud-menu-card.hud-menu-image-card {
+    display: block;
+    padding: 0;
+    gap: 0;
+}
+
+#hud_menu_root .hud-menu-image-fill {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+#hud_menu_root .hud-menu-image-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    min-height: 48px;
+    color: var(--hud-accent);
+    opacity: 0.55;
+    font-size: 24px;
+}
+
+#hud_menu_root .hud-menu-image-card.hud-menu-image-normal {
+    border-radius: var(--hud-radius);
+}
+
+#hud_menu_root .hud-menu-image-card.hud-menu-image-round {
+    border-radius: 50%;
+}
+
+#hud_menu_root .hud-menu-group-list .hud-menu-group-item.hud-menu-group-image-item {
+    position: relative;
+    height: 140px;
+    padding: 0;
+    border-bottom: none;
+    overflow: hidden;
+}
+
+#hud_menu_root .hud-menu-group-image-item.is-normal {
+    border-radius: 8px;
+}
+
+#hud_menu_root .hud-menu-group-image-item.is-round {
+    border-radius: 50%;
 }
 
 #hud_menu_root .hud-menu-group-item .hud-menu-value-number {
@@ -2265,6 +2351,7 @@
 #hud_menu_root .hud-menu-hscroll .hud-menu-text-field-label-text,
 #hud_menu_root .hud-menu-hscroll .hud-menu-text-field-value,
 #hud_menu_root .hud-menu-hscroll .hud-menu-group-item-title,
+#hud_menu_root .hud-menu-hscroll .hud-menu-group-item-title-text,
 #hud_menu_root .hud-menu-hscroll .hud-menu-group-subject-name,
 #hud_menu_root .hud-menu-hscroll .hud-menu-list-title {
     white-space: pre;
@@ -2352,6 +2439,10 @@
     border-radius: 8px;
     padding: 6px;
     cursor: grab;
+}
+
+#hud_menu_root .hud-menu-cards.is-editing .hud-menu-group-list .hud-menu-group-item.hud-menu-group-image-item {
+    padding: 0;
 }
 
 #hud_menu_root .hud-menu-cards.is-editing .hud-menu-group-list .hud-menu-group-item.is-dragging {

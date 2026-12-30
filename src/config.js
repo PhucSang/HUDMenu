@@ -22,10 +22,13 @@ export const EXTENSION_PATH = 'third-party/HUDMenu';
 /** Template id passed to renderExtensionTemplateAsync(). */
 export const TEMPLATE_ID = 'templates/hud';
 
-export const TRACKER_TYPES = Object.freeze(['text', 'list', 'bar', 'group', 'value']);
+export const TRACKER_TYPES = Object.freeze(['text', 'list', 'bar', 'group', 'value', 'image']);
 
 /** How uploaded tracker icons are framed on the HUD. */
 export const ICON_SHAPES = Object.freeze(['default', 'circle']);
+
+/** Border styles of an Image tracker or Group image item. */
+export const IMAGE_BORDERS = Object.freeze(['normal', 'round']);
 
 /** Where a tracker background image is shown. */
 export const BACKGROUND_MODES = Object.freeze(['none', 'card', 'split']);
@@ -70,11 +73,11 @@ export const MAX_PROMPT_LENGTH = 8000;
 export const MAX_UNIT_LENGTH = 24;
 
 /** Font size percentages for trackers and Group items (100% = normal size). */
-export const MIN_FONT_SIZE = 50;
+export const MIN_FONT_SIZE = 25;
 export const MAX_FONT_SIZE = 250;
 export const DEFAULT_FONT_SIZE = 100;
 /** Preset choices shown in the Font size selectors. */
-export const FONT_SIZE_OPTIONS = Object.freeze([75, 85, 100, 115, 130, 150, 175, 200]);
+export const FONT_SIZE_OPTIONS = Object.freeze([25, 50, 75, 85, 100, 115, 130, 150, 175, 200]);
 export const MAX_EMOJI_LENGTH = 16;
 export const MAX_TAB_NAME_LENGTH = 40;
 export const MAX_PROFILE_NAME_LENGTH = 60;

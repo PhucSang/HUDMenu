@@ -37,6 +37,17 @@ function isTextFieldGroup(tracker) {
     return fieldsOf(tracker).length > 1;
 }
 
+/**
+ * An Image tracker, or a Group whose only items are Image blocks, is decoration:
+ * it has no value in the AI JSON block and never produces warnings.
+ */
+function isDecorativeTracker(tracker) {
+    if (tracker?.type === 'image') return true;
+    if (tracker?.type !== 'group') return false;
+    const children = Array.isArray(tracker.children) ? tracker.children : [];
+    return children.length > 0 && children.every(child => child && child.type === 'image');
+}
+
 /* ---------- List trackers ---------- */
 
 const FALLBACK_LIST_FIELDS = Object.freeze([
@@ -469,6 +480,7 @@ function subjectBarIssue(parsed, tracker) {
 /* ---------- Group trackers ---------- */
 
 function childValueIssue(child, raw) {
+    if (child.type === 'image') return null;
     if (child.type === 'bar') {
         return (child.subject?.source ?? 'single') === 'single'
             ? singleBarValueIssue(raw, child)
@@ -492,6 +504,7 @@ function groupIssue(parsed, tracker) {
     let anyMissing = false;
     for (const child of children) {
         if (!child || typeof child.key !== 'string') continue;
+        if (child.type === 'image') continue;
         if (!Object.hasOwn(rawGroup, child.key)) {
             anyMissing = true;
             continue;
@@ -506,6 +519,7 @@ function groupIssue(parsed, tracker) {
 }
 
 function emptyChildState(child) {
+    if (child.type === 'image') return null;
     if (child.type === 'bar') {
         const source = child.subject?.source ?? 'single';
         return source === 'single' ? emptySingleBarState(child) : emptySubjectState(child);
@@ -537,6 +551,7 @@ function resolveGroupSubjectValues(chat, tracker, child) {
 }
 
 function createGroupResolver(tracker, child) {
+    if (child.type === 'image') return null;
     if (child.type === 'bar') {
         const source = child.subject?.source ?? 'single';
         if (source !== 'single') return null;
@@ -596,6 +611,7 @@ export function createEmptyState(trackers = []) {
     const values = {};
     for (const tracker of trackers) {
         if (!tracker || typeof tracker.key !== 'string') continue;
+        if (isDecorativeTracker(tracker)) continue;
         if (tracker.type === 'group') {
             values[tracker.key] = emptyGroupState(tracker);
         } else if (tracker.type === 'bar') {
@@ -642,6 +658,7 @@ function computeCoreState(chat, trackers) {
 
     for (const tracker of list) {
         if (!tracker || typeof tracker.key !== 'string' || seen.has(tracker.key)) continue;
+        if (isDecorativeTracker(tracker)) continue;
         seen.add(tracker.key);
 
         if (tracker.type === 'group') {
@@ -961,6 +978,7 @@ function groupTrackerDelta(tracker, current, previous) {
     const out = {};
     for (const child of Array.isArray(tracker?.children) ? tracker.children : []) {
         if (!child || typeof child.key !== 'string' || !child.key) continue;
+        if (child.type === 'image') continue;
         const cur = curChildren[child.key];
         const prev = prevChildren[child.key];
         if (child.type === 'bar') {

@@ -158,7 +158,7 @@
                 <label for="hud_menu_tr_name">Name <span class="hud-menu-req">*</span></label>
                 <input id="hud_menu_tr_name" type="text" maxlength="60" autocomplete="off" placeholder="e.g. Hunger">
             </div>
-            <div class="hud-menu-field">
+            <div id="hud_menu_tr_prompt_field" class="hud-menu-field">
                 <label for="hud_menu_tr_prompt">Prompt <span class="hud-menu-req">*</span></label>
                 <textarea id="hud_menu_tr_prompt" rows="4" placeholder="What should the AI track, and how does it change?"></textarea>
                 <div id="hud_menu_tr_prompt_hint" class="hud-menu-hint"></div>
@@ -171,8 +171,33 @@
                     <button type="button" class="hud-menu-seg-btn interactable" data-value="list">List</button>
                     <button type="button" class="hud-menu-seg-btn interactable" data-value="bar">Progress bar</button>
                     <button type="button" class="hud-menu-seg-btn interactable" data-value="group">Group</button>
+                    <button type="button" class="hud-menu-seg-btn interactable" data-value="image">Image</button>
                 </div>
                 <div id="hud_menu_tr_type_hint" class="hud-menu-hint"></div>
+            </div>
+            <div id="hud_menu_tr_image_opts" class="hud-menu-hidden">
+                <div class="hud-menu-field">
+                    <div class="hud-menu-label">Image</div>
+                    <div class="hud-menu-bg-slot" data-bg-slot="image">
+                        <div class="hud-menu-bg-slot-row">
+                            <div class="hud-menu-bg-preview"><img class="hud-menu-bg-preview-img hud-menu-hidden" alt=""><span class="hud-menu-bg-preview-empty"><i class="fa-solid fa-image" aria-hidden="true"></i></span></div>
+                            <div class="hud-menu-bg-actions">
+                                <button class="hud-menu-btn hud-menu-bg-upload interactable" type="button"><i class="fa-solid fa-upload" aria-hidden="true"></i> Upload</button>
+                                <button class="hud-menu-btn hud-menu-bg-remove interactable hud-menu-hidden" type="button">Remove</button>
+                            </div>
+                        </div>
+                        <input class="hud-menu-bg-file hud-menu-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif">
+                    </div>
+                    <div class="hud-menu-hint">The image fills the whole block. Upload opens a crop box shaped like the block's current size — resize the block in Customize layout and crop again for a perfect fit. Image blocks are decoration only: nothing is sent to the AI.</div>
+                </div>
+                <div class="hud-menu-field">
+                    <div class="hud-menu-label">Border style</div>
+                    <div id="hud_menu_tr_image_border" class="hud-menu-seg" role="group" aria-label="Border style">
+                        <button type="button" class="hud-menu-seg-btn interactable" data-value="normal">Normal</button>
+                        <button type="button" class="hud-menu-seg-btn interactable" data-value="round">Round</button>
+                    </div>
+                    <div class="hud-menu-hint">Round clips the image to a circle (or an oval when the block is not square); Normal keeps the usual rounded card corners.</div>
+                </div>
             </div>
             <div id="hud_menu_tr_text_opts">
                 <div id="hud_menu_tr_text_single" class="hud-menu-field">
@@ -258,15 +283,15 @@
                     <button id="hud_menu_tr_group_add" class="hud-menu-btn interactable" type="button">
                         <i class="fa-solid fa-plus" aria-hidden="true"></i> Add item
                     </button>
-                    <div class="hud-menu-hint">Each item picks a data type (Text, Value, List or Progress bar) and gets its own settings. The prompt above is shared by the whole group.</div>
+                    <div class="hud-menu-hint">Each item picks a data type (Text, Value, List, Progress bar or Image) and gets its own settings. The prompt above is shared by the whole group. Image items are decoration only — they show a picture in the group and are not sent to the AI.</div>
                 </div>
             </div>
-            <div class="hud-menu-field">
+            <div id="hud_menu_tr_font_size_field" class="hud-menu-field">
                 <label for="hud_menu_tr_font_size">Font size</label>
                 <select id="hud_menu_tr_font_size" class="hud-menu-font-size-select interactable"></select>
                 <div class="hud-menu-hint">Scales the text inside this tracker card. 100% is the normal size; each Group item can also set its own size.</div>
             </div>
-            <div class="hud-menu-field">
+            <div id="hud_menu_tr_hscroll_field" class="hud-menu-field">
                 <label class="hud-menu-check">
                     <input id="hud_menu_tr_hscroll" type="checkbox">
                     <span>Horizontal scrollbar</span>
@@ -280,7 +305,7 @@
                 <div class="hud-menu-hint">How many recent AI replies the change indicator compares. 2 compares the newest reply with the reply before it; 3 compares with the reply two replies back. Tick “Show change (↑/↓)” on a field, bar or Value tracker to show a green ↑ or red ↓ with the amount.</div>
             </div>
 
-            <div class="hud-menu-field">
+            <div id="hud_menu_tr_bg_field" class="hud-menu-field">
                 <div class="hud-menu-label">Background image</div>
                 <div id="hud_menu_tr_bg_mode" class="hud-menu-seg" role="group" aria-label="Background image area">
                     <button type="button" class="hud-menu-seg-btn interactable" data-value="none">None</button>
@@ -343,7 +368,7 @@
                     </div>
                 </div>
             </div>
-            <div class="hud-menu-field">
+            <div id="hud_menu_tr_icon_field" class="hud-menu-field">
                 <div class="hud-menu-label">Icon (optional)</div>
                 <div class="hud-menu-icon-row">
                     <div id="hud_menu_tr_icon_preview" class="hud-menu-icon-preview"></div>

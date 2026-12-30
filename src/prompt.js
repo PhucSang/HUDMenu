@@ -43,9 +43,24 @@ function childrenOf(tracker) {
         .filter(child => child && typeof child === 'object' && typeof child.key === 'string' && child.key);
 }
 
+/** Group children that hold an AI value; Image items are decoration and stay out of the prompt. */
+function trackedChildrenOf(tracker) {
+    return childrenOf(tracker).filter(child => child.type !== 'image');
+}
+
+/**
+ * An Image tracker, or a Group whose only items are Image blocks, is never sent to the AI.
+ */
+function isDecorativeTracker(tracker) {
+    if (tracker?.type === 'image') return true;
+    if (tracker?.type !== 'group') return false;
+    const children = childrenOf(tracker);
+    return children.length > 0 && children.every(child => child.type === 'image');
+}
+
 function describeKind(tracker) {
     if (tracker.type === 'group') {
-        const count = childrenOf(tracker).length;
+        const count = trackedChildrenOf(tracker).length;
         return `group, ${count} item${count === 1 ? '' : 's'}`;
     }
     if (tracker.type === 'list') {
@@ -91,7 +106,7 @@ function childSkeleton(child) {
 function skeletonValue(tracker) {
     if (tracker.type === 'group') {
         const sample = {};
-        for (const child of childrenOf(tracker)) sample[child.key] = childSkeleton(child);
+        for (const child of trackedChildrenOf(tracker)) sample[child.key] = childSkeleton(child);
         return sample;
     }
     if (tracker.type === 'list') {
@@ -170,7 +185,7 @@ function describeList(tracker) {
 }
 
 function describeGroup(tracker) {
-    const children = childrenOf(tracker);
+    const children = trackedChildrenOf(tracker);
     const lines = [`  - Items of "${tracker.key}": output an object using these item keys:`];
     if (children.length === 0) {
         lines.push('    - (no items configured; output an empty object)');
@@ -305,6 +320,7 @@ function currentValueOf(tracker, value) {
         const map = {};
         let hasAny = false;
         for (const child of childrenOf(tracker)) {
+            if (child.type === 'image') continue;
             const childValue = currentChildValue(child, childValues[child.key]);
             if (childValue !== undefined) {
                 map[child.key] = childValue;
@@ -326,7 +342,7 @@ export function currentValuesOf(trackers, values) {
     if (!values || typeof values !== 'object') return result;
 
     for (const tracker of trackers) {
-        if (!tracker || typeof tracker.key !== 'string') continue;
+        if (!tracker || typeof tracker.key !== 'string' || tracker.type === 'image') continue;
         const current = currentValueOf(tracker, values[tracker.key]);
         if (current !== undefined) result[tracker.key] = current;
     }
@@ -342,7 +358,8 @@ export function currentValuesOf(trackers, values) {
  * @returns {string}
  */
 export function buildHudPrompt(trackers, values) {
-    const enabled = (Array.isArray(trackers) ? trackers : []).filter(tracker => tracker && tracker.enabled !== false);
+    const enabled = (Array.isArray(trackers) ? trackers : [])
+        .filter(tracker => tracker && tracker.enabled !== false && !isDecorativeTracker(tracker));
     if (enabled.length === 0) return '';
 
     const skeleton = {};
