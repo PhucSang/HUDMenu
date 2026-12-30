@@ -2060,6 +2060,12 @@
     border-radius: 6px;
 }
 
+/* Image blocks: the crop frame takes the block's border shape (Normal corners or Round). */
+#hud_menu_root .hud-menu-crop.is-image-block .hud-menu-crop-viewport,
+#hud_menu_root .hud-menu-crop.is-image-block .hud-menu-crop-mask {
+    border-radius: var(--hud-crop-radius, 14px);
+}
+
 #hud_menu_root .hud-menu-crop-zoom {
     display: flex;
     align-items: center;
@@ -2162,6 +2168,8 @@
 }
 
 #hud_menu_root .hud-menu-image-fill {
+    position: absolute;
+    inset: 0;
     display: block;
     width: 100%;
     height: 100%;
@@ -2188,7 +2196,9 @@
     border-radius: 50%;
 }
 
-#hud_menu_root .hud-menu-group-list .hud-menu-group-item.hud-menu-group-image-item {
+#hud_menu_root .hud-menu-group-list .hud-menu-group-item.hud-menu-group-image-item,
+#hud_menu_root .hud-menu-group-list.is-freeform .hud-menu-group-item.hud-menu-group-image-item,
+#hud_menu_root .hud-menu-group-list.is-freeform .hud-menu-group-item.hud-menu-group-image-item:last-child {
     position: relative;
     height: 140px;
     padding: 0;

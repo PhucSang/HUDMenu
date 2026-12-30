@@ -1391,6 +1391,20 @@ export function createHudUI(root, options = {}) {
             const groupList = card.querySelector('.hud-menu-group-list');
             const headRect = head?.getBoundingClientRect();
             const valueRect = value?.getBoundingClientRect();
+            // Measured picture area of an Image block / each Group image item, so the crop
+            // frame matches the block exactly as the user sized it in Customize layout.
+            const mediaEl = card.querySelector('.hud-menu-image-fill');
+            const mediaRect = mediaEl?.getBoundingClientRect();
+            const groupImages = {};
+            for (const itemEl of card.querySelectorAll('.hud-menu-group-image-item')) {
+                const childKey = itemEl.dataset.childKey || '';
+                if (!childKey) continue;
+                const target = itemEl.querySelector('.hud-menu-image-fill') || itemEl;
+                const rect = target.getBoundingClientRect();
+                if (rect.width > 0 && rect.height > 0) {
+                    groupImages[childKey] = { w: Math.round(rect.width), h: Math.round(rect.height) };
+                }
+            }
             seen.add(trackerId);
             cardBoxCache.set(`${tab.id}:${trackerId}`, {
                 cardW: Math.max(1, Math.round(cardRect.width)),
@@ -1401,6 +1415,9 @@ export function createHudUI(root, options = {}) {
                 valueW: valueRect && valueRect.width > 0 ? Math.round(valueRect.width) : 0,
                 valueH: valueRect && valueRect.height > 0 ? Math.round(valueRect.height) : 0,
                 listW: groupList && groupList.clientWidth > 0 ? Math.round(groupList.clientWidth) : 0,
+                imageW: mediaRect && mediaRect.width > 0 ? Math.round(mediaRect.width) : 0,
+                imageH: mediaRect && mediaRect.height > 0 ? Math.round(mediaRect.height) : 0,
+                groupImages,
             });
         }
     }
@@ -3115,6 +3132,7 @@ export function createHudUI(root, options = {}) {
         const cached = cardBoxCache.get(`${sheet.tabId}:${sheet.trackerId ?? sheet.draftId}`);
         if (cached) {
             if (slotName === 'card') {
+                if (cached.imageW > 0 && cached.imageH > 0) return { w: cached.imageW, h: cached.imageH };
                 return { w: Math.max(1, cached.cardW - 2), h: Math.max(1, cached.cardH - 2) };
             }
             if (slotName === 'header') {
@@ -3162,6 +3180,11 @@ export function createHudUI(root, options = {}) {
      */
     function groupItemImageBox(row) {
         const childKey = row?.dataset.key || '';
+        if (sheet && childKey) {
+            const cached = cardBoxCache.get(`${sheet.tabId}:${sheet.trackerId ?? sheet.draftId}`);
+            const measured = cached?.groupImages?.[childKey];
+            if (measured && measured.w > 0 && measured.h > 0) return { w: measured.w, h: measured.h };
+        }
         const tracker = sheet?.trackerId ? findTracker(getSettings(), sheet.trackerId)?.tracker : null;
         const stored = tracker?.groupLayout;
         const rect = childKey && stored?.items ? sanitizeRect(stored.items[childKey]) : null;
@@ -3305,7 +3328,8 @@ export function createHudUI(root, options = {}) {
         const title = options.title || (shape === 'circle' ? 'Crop circle avatar' : 'Crop icon');
         const dialog = byId('hud_menu_crop');
         setHidden(dialog, false);
-        dialog.classList.remove('is-background');
+        dialog.classList.remove('is-background', 'is-image-block');
+        dialog.style.removeProperty('--hud-crop-radius');
         dialog.classList.toggle('is-circle', shape === 'circle');
         dialog.classList.toggle('is-default', shape !== 'circle');
         dialog.setAttribute('aria-label', title);
@@ -3374,17 +3398,31 @@ export function createHudUI(root, options = {}) {
 
         const dialog = byId('hud_menu_crop');
         setHidden(dialog, false);
-        dialog.classList.remove('is-circle');
+        dialog.classList.remove('is-circle', 'is-image-block');
         dialog.classList.add('is-default', 'is-background');
+        dialog.style.removeProperty('--hud-crop-radius');
         dialog.setAttribute('aria-label', options.title || 'Crop background');
         const viewportEl = byId('hud_menu_crop_viewport');
         viewportEl.style.width = `${viewport.width}px`;
         viewportEl.style.height = `${viewport.height}px`;
         viewportEl.style.aspectRatio = 'auto';
 
+        // Image blocks preview the block's own border shape while cropping, so the user
+        // sees exactly how the cropped picture will sit in the current layout frame.
+        const imageBorder = options.border === 'round' ? 'round' : options.border === 'normal' ? 'normal' : '';
+        let cropHint = `Drag to move and pinch or slide to zoom. The frame matches the current box size (${Math.round(boxWidth)} × ${Math.round(boxHeight)} px). If you resize the card later, upload and crop again for a perfect fit.`;
+        if (imageBorder) {
+            dialog.classList.add('is-image-block');
+            const radius = imageBorder === 'round'
+                ? '50%'
+                : `${Math.max(2, Math.round((Number(options.radiusPx) || 14) * (viewport.width / boxWidth) * 100) / 100)}px`;
+            dialog.style.setProperty('--hud-crop-radius', radius);
+            cropHint = `Drag to move and pinch or slide to zoom. The frame matches this block's current size (${Math.round(boxWidth)} × ${Math.round(boxHeight)} px) and its ${imageBorder === 'round' ? 'Round' : 'Normal'} border, showing how the picture will look on the HUD. If you resize the block later, upload and crop again for a perfect fit.`;
+        }
+
         const title = options.title || 'Crop background';
         byId('hud_menu_crop_title').textContent = title;
-        byId('hud_menu_crop_hint').textContent = `Drag to move and pinch or slide to zoom. The frame matches the current box size (${Math.round(boxWidth)} × ${Math.round(boxHeight)} px). If you resize the card later, upload and crop again for a perfect fit.`;
+        byId('hud_menu_crop_hint').textContent = cropHint;
         const imgEl = byId('hud_menu_crop_image');
         imgEl.src = source.url;
         const slider = byId('hud_menu_crop_zoom');
@@ -5051,6 +5089,8 @@ export function createHudUI(root, options = {}) {
             openBackgroundCropModal(file, {
                 title: 'Crop image block',
                 box: trackerBackgroundBox('card'),
+                border: currentSheet.image.border,
+                radiusPx: 14,
                 isActive: () => sheet === currentSheet,
                 onApply: (prepared) => {
                     if (sheet !== currentSheet) return;
@@ -5359,6 +5399,8 @@ export function createHudUI(root, options = {}) {
                 openBackgroundCropModal(file, {
                     title: 'Crop group image',
                     box: groupItemImageBox(row),
+                    border: row._imageDraft.border,
+                    radiusPx: 8,
                     isActive: () => sheet === currentSheet && row.isConnected,
                     onApply: (prepared) => {
                         if (sheet !== currentSheet || !row.isConnected) return;
