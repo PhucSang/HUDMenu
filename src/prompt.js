@@ -385,17 +385,26 @@ export function buildHudPrompt(trackers, values, tickDue) {
         }
     }
     if (dueTrackers.length === 0) {
-        return [
+        const lines = [
             '[HUD Menu - hidden tracker]',
             'No tracker updates are due in this reply (Tick update). Do not output a hud-menu code block in this reply.',
-        ].join('\n');
+        ];
+        // Still show every recorded value so the AI always knows the current state between ticks.
+        const context = currentValuesOf(enabled, values);
+        if (Object.keys(context).length > 0) {
+            lines.push('Current values (latest recorded state, for context only):');
+            lines.push(JSON.stringify(context));
+        }
+        return lines.join('\n');
     }
 
     const skeleton = {};
     for (const tracker of dueTrackers) {
         skeleton[tracker.key] = skeletonValue(tracker);
     }
-    const current = currentValuesOf(dueTrackers, values);
+    // Echo every recorded value, including trackers that are not due this reply, so the AI
+    // always sees the current state; only the due keys below are asked for in the block.
+    const current = currentValuesOf(enabled, values);
     const hasCurrent = Object.keys(current).length > 0;
 
     const lines = [];
@@ -408,9 +417,9 @@ export function buildHudPrompt(trackers, values, tickDue) {
     lines.push('```');
     lines.push('');
     lines.push('Rules:');
-    lines.push('- Include every key listed below in every block, using the same key names.');
+    lines.push('- Include every key listed under Trackers below in every block, using the same key names.');
     if (hasTick) {
-        lines.push('- Only the keys listed below are due in this reply (Tick update). Do not add any other tracker or group item key, even if earlier replies included it.');
+        lines.push('- Only the trackers and group items listed under Trackers below are due in this reply (Tick update). Do not add any other tracker or group item key to the block, even if it appears in Current values or in earlier replies.');
     }
     lines.push('- "text" keys: a string of any length (use \\n for line breaks). The tracker\'s instructions define what to write and how long.');
     lines.push('- "text" keys with several fields: an object whose keys are the field keys listed below; each value is a string of any length.');

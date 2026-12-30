@@ -258,10 +258,11 @@ test('buildHudPrompt requests only due trackers and keeps the Tick update rule',
         { mood: { due: false }, gold: { due: true } },
     );
     assert.match(prompt, /```hud-menu\n\{"gold":0\}\n```/);
-    assert.match(prompt, /Current values[^]*\n\{"gold":5\}\n/);
+    // Every current value is always echoed as context, including trackers that are not due.
+    assert.match(prompt, /Current values \(latest recorded state, carried from previous replies\):\n\{"mood":"calm","gold":5\}\n/);
     assert.match(prompt, /"gold" \| Gold \(value\): Track gold\./);
-    assert.doesNotMatch(prompt, /"mood"/);
-    assert.match(prompt, /Only the keys listed below are due in this reply \(Tick update\)/);
+    assert.doesNotMatch(prompt, /- "mood" \| Mood/);
+    assert.match(prompt, /Only the trackers and group items listed under Trackers below are due in this reply \(Tick update\)/);
 });
 
 test('buildHudPrompt includes only due Group items and omits skipped ones', () => {
@@ -284,7 +285,8 @@ test('buildHudPrompt includes only due Group items and omits skipped ones', () =
     assert.match(prompt, /```hud-menu\n\{"hero":\{"hp":0\}\}\n```/);
     assert.match(prompt, /"hero" \| Hero \(group, 1 item\): Track hero\./);
     assert.match(prompt, /- "hp" \(HP, value\):/);
-    assert.doesNotMatch(prompt, /"mood"/);
+    assert.match(prompt, /Current values \(latest recorded state, carried from previous replies\):\n\{"hero":\{"hp":7,"mood":"calm"\}\}/);
+    assert.doesNotMatch(prompt, /- "mood" \(Mood, text\):/);
     assert.doesNotMatch(prompt, /Mood/);
 });
 
@@ -296,7 +298,8 @@ test('buildHudPrompt asks for no block when every tracker is between ticks', () 
     );
     assert.match(prompt, /No tracker updates are due in this reply \(Tick update\)/);
     assert.doesNotMatch(prompt, /```hud-menu/);
-    assert.doesNotMatch(prompt, /"mood"/);
+    assert.match(prompt, /Current values \(latest recorded state, for context only\):\n\{"mood":"calm"\}/);
+    assert.doesNotMatch(prompt, /Trackers:/);
 });
 
 test('Tick update travels with profile export and import', async () => {

@@ -178,7 +178,7 @@ Older settings are migrated automatically: `text` and `prose` become **Text**; `
 
 - Inside a **Group**, each item can also have its own Tick update. An item with Tick update follows its own interval; an item without one follows the Group's Tick update. Turning it off on an item falls back to the Group setting, while **1** updates that item on every reply even if the rest of the Group waits.
 - The HUD counts the AI replies in the chat. A ticked tracker (or Group item) is requested on the first reply, then again after N replies have passed since the last reply that carried a valid value. A turn that was skipped stays due on the following reply, so an ignored update is not lost.
-- The hidden prompt lists only the trackers and Group items that are due for this reply and tells the AI not to include any other key. When nothing is due, the prompt asks the AI not to output a `hud-menu` block at all for that reply.
+- The hidden prompt lists only the trackers and Group items that are due for this reply and tells the AI not to include any other key. When nothing is due, the prompt asks the AI not to output a `hud-menu` block at all for that reply. In every reply the prompt still repeats the **Current values** of all trackers (including ones that are not due) as read-only context, so the AI always knows the latest state between ticks and keeps the story consistent.
 - Between updates the HUD keeps showing the last value without a warning. A reply that was due but left the key out still warns, and an invalid value always warns.
 - Tick update is saved with the tracker and travels with profiles on export and import.
 
