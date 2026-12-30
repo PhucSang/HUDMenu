@@ -12,6 +12,7 @@ import {
     DEFAULT_BAR_MAX,
     DEFAULT_BAR_MIN,
     DEFAULT_DELTA_DEPTH,
+    DEFAULT_FONT_SIZE,
     DEFAULT_LIST_FIELDS,
     DEFAULT_SETTINGS,
     LEGACY_DEFAULT_KEEP_REPLIES,
@@ -19,6 +20,7 @@ import {
     MAX_DELTA_DEPTH,
     MAX_EMOJI_LENGTH,
     MAX_FIELDS,
+    MAX_FONT_SIZE,
     MAX_GROUP_ITEMS,
     MAX_KEY_LENGTH,
     MAX_KEEP_REPLIES,
@@ -30,6 +32,7 @@ import {
     MAX_UNIT_LENGTH,
     METER_COLORS,
     MIN_DELTA_DEPTH,
+    MIN_FONT_SIZE,
     MODULE_NAME,
     SUBJECT_SOURCES,
     TRACKER_TYPES,
@@ -440,6 +443,8 @@ export function normalizeGroupChildren(rawChildren) {
             child.unit = normalizeValueUnit(rawChild.unit);
             if (rawChild.showDelta === true) child.showDelta = true;
         }
+        const fontSize = normalizeFontSize(rawChild.fontSize, null);
+        if (fontSize !== null) child.fontSize = fontSize;
         children.push(child);
         if (children.length >= MAX_GROUP_ITEMS) break;
     }
@@ -531,6 +536,20 @@ export function normalizeValueUnit(raw) {
 }
 
 /**
+ * Normalizes a font size percentage (100 = normal size).
+ * Group items pass `fallback = null` so a missing value means "inherit from group".
+ * @param {any} raw
+ * @param {number | null} [fallback]
+ * @returns {number | null}
+ */
+export function normalizeFontSize(raw, fallback = DEFAULT_FONT_SIZE) {
+    if (raw === null || raw === undefined || raw === '') return fallback;
+    const num = typeof raw === 'number' ? raw : Number(raw);
+    if (!Number.isFinite(num)) return fallback;
+    return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(num)));
+}
+
+/**
  * Normalizes one tracker object and returns the clean shape.
  * @param {object} raw
  * @param {Set<string>} usedIds
@@ -574,6 +593,7 @@ export function normalizeTracker(raw, usedIds = new Set(), usedKeys = new Set())
         iconShape: raw.iconShape === 'circle' ? 'circle' : 'default',
         background: normalizeTrackerBackground(raw.background),
         deltaDepth: normalizeDeltaDepth(raw.deltaDepth),
+        fontSize: normalizeFontSize(raw.fontSize),
         hScroll: raw.hScroll === true,
         enabled: raw.enabled !== false,
     };

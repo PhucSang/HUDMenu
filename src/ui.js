@@ -4,7 +4,9 @@ import {
     DEFAULT_BAR_COLOR,
     DEFAULT_BAR_MAX,
     DEFAULT_DELTA_DEPTH,
+    DEFAULT_FONT_SIZE,
     DEFAULT_LIST_FIELDS,
+    FONT_SIZE_OPTIONS,
     ICON_ACCEPT,
     MAX_BARS,
     MAX_DELTA_DEPTH,
@@ -39,6 +41,7 @@ import {
     isKeyTaken,
     isValidKey,
     normalizeCharacterLinks,
+    normalizeFontSize,
     normalizeGroupChildren,
     normalizeGroupLayout,
     profileNameExists,
@@ -95,6 +98,46 @@ function formatNumber(value) {
 function formatValueNumber(value) {
     if (!Number.isFinite(value)) return '—';
     return value.toLocaleString('en-US', { maximumFractionDigits: 20 });
+}
+
+/** CSS scale factor for a saved font size percentage (100% -> 1). */
+function fontScaleOf(value) {
+    return normalizeFontSize(value) / 100;
+}
+
+/**
+ * Fills a Font size <select>. Group items pass `allowDefault` so "Default" follows the group size;
+ * a saved custom percentage outside the presets is kept as an extra option.
+ */
+function renderFontSizeOptions(select, value, options = {}) {
+    if (!select) return;
+    const allowDefault = options.allowDefault === true;
+    const current = normalizeFontSize(value, null);
+    select.replaceChildren();
+    if (allowDefault) {
+        const option = document.createElement('option');
+        option.value = '';
+        option.textContent = options.defaultLabel ?? 'Default (same as group)';
+        select.append(option);
+    }
+    const sizes = [...FONT_SIZE_OPTIONS];
+    if (current !== null && !sizes.includes(current)) {
+        sizes.push(current);
+        sizes.sort((a, b) => a - b);
+    }
+    for (const size of sizes) {
+        const option = document.createElement('option');
+        option.value = String(size);
+        option.textContent = `${size}%`;
+        select.append(option);
+    }
+    select.value = current === null ? '' : String(current);
+}
+
+function readFontSizeSelect(select, options = {}) {
+    const raw = select?.value ?? '';
+    if (options.allowDefault === true && raw === '') return null;
+    return normalizeFontSize(raw);
 }
 
 function barsOf(tracker) {
@@ -694,6 +737,9 @@ export function createHudUI(root, options = {}) {
                 else if (child.type === 'list') item = buildGroupListItem(tracker, child, childValue);
                 else item = buildGroupTextItem(child, childValue, childDeltas[child.key] ?? null);
                 item.dataset.childKey = child.key;
+                if (Number.isFinite(child.fontSize)) {
+                    item.style.setProperty('--hud-font-scale', String(fontScaleOf(child.fontSize)));
+                }
                 if (layoutEditing) item.append(make('div', 'hud-menu-group-resize'));
                 list.append(item);
             }
@@ -1220,6 +1266,7 @@ export function createHudUI(root, options = {}) {
 
             if (item.tracker?.hScroll === true) card.classList.add('hud-menu-hscroll');
             applyTrackerBackground(card, item.tracker?.background);
+            card.style.setProperty('--hud-font-scale', String(fontScaleOf(item.tracker?.fontSize)));
 
             const rect = placements[item.id];
             if (rect) {
@@ -2417,7 +2464,7 @@ export function createHudUI(root, options = {}) {
         setHidden(byId('hud_menu_tr_dynamic_opts'), !isBar || source !== 'dynamic');
 
         const hints = {
-            text: 'Free text of any length. Add more fields to track a group of values in one card.',
+            text: 'Free text of any length. For several values in one card, add a Group tracker instead.',
             value: 'A single number (integer or decimal) that is safe to calculate with. The AI returns only the number; an optional unit is appended on the HUD.',
             list: 'A list of entries such as quests, inventory notes or log lines. Each entry has a title; tap the title on the HUD to expand its details.',
             bar: 'One or more progress bars, for a single thing or one card per subject.',
@@ -3317,7 +3364,12 @@ export function createHudUI(root, options = {}) {
         }
         const name = (row.querySelector('.hud-menu-group-name')?.value ?? row._groupNameDraft ?? '').trim() || 'Unnamed';
         let detail = groupItemTypeLabel(type);
-        if (type === 'text' || type === 'list') {
+        if (type === 'text') {
+            if (row._legacyTextFields) {
+                const count = row.querySelectorAll('.hud-menu-group-fields .hud-menu-meter-edit').length;
+                if (count > 1) detail += ` · ${count} fields`;
+            }
+        } else if (type === 'list') {
             const count = row.querySelectorAll('.hud-menu-group-fields .hud-menu-meter-edit').length;
             detail += ` · ${count} field${count === 1 ? '' : 's'}`;
         } else if (type === 'value') {
@@ -3329,6 +3381,7 @@ export function createHudUI(root, options = {}) {
             const source = sourceByValue[groupSubjectSourceOf(row)] ?? 'Single';
             detail += ` · ${count} bar${count === 1 ? '' : 's'} · ${source}`;
         }
+        if (Number.isFinite(row._fontSizeDraft)) detail += ` · ${row._fontSizeDraft}%`;
         summary.textContent = `${name} · ${detail}`;
     }
 
@@ -3379,6 +3432,23 @@ export function createHudUI(root, options = {}) {
         return field;
     }
 
+    function makeGroupFontSizeField(row) {
+        const field = make('div', 'hud-menu-field');
+        const label = document.createElement('label');
+        label.textContent = 'Font size';
+        const select = document.createElement('select');
+        select.className = 'hud-menu-group-font-size hud-menu-font-size-select interactable';
+        select.setAttribute('aria-label', 'Font size');
+        renderFontSizeOptions(select, row._fontSizeDraft, { allowDefault: true });
+        select.addEventListener('change', () => {
+            row._fontSizeDraft = readFontSizeSelect(select, { allowDefault: true });
+            updateGroupItemSummary(row);
+        });
+        label.append(select);
+        field.append(label, make('div', 'hud-menu-hint', "Default uses the group's font size."));
+        return field;
+    }
+
     function renderGroupItemBody(row, type, data = {}) {
         row.querySelector('.hud-menu-group-body')?.remove();
         const validType = ['text', 'bar', 'value', 'list'].includes(type);
@@ -3388,33 +3458,55 @@ export function createHudUI(root, options = {}) {
             return;
         }
         if (typeof data.label === 'string') row._groupNameDraft = data.label;
+        if (Object.hasOwn(data, 'fontSize')) row._fontSizeDraft = normalizeFontSize(data.fontSize, null);
 
         const body = make('div', 'hud-menu-group-body');
         let initialSource = 'single';
+        body.append(makeGroupNameField(row, type), makeGroupFontSizeField(row));
 
-        if (type === 'text' || type === 'list') {
-            const isList = type === 'list';
-            body.append(makeGroupNameField(row, type));
+        if (type === 'text') {
+            const fields = data.type === 'text' && Array.isArray(data.fields) ? data.fields : [];
+            row._textFieldBase = fields[0] ? { ...fields[0] } : null;
+            if (fields.length > 1) {
+                row._legacyTextFields = true;
+                const fieldWrap = make('div', 'hud-menu-field');
+                fieldWrap.append(make('div', 'hud-menu-label', 'Legacy fields'));
+                const list = make('div', 'hud-menu-meter-list hud-menu-group-fields');
+                renderFieldRows(fields, list);
+                fieldWrap.append(
+                    list,
+                    make('div', 'hud-menu-hint', 'This item still has fields from an older version. New Text items hold one value — add more Text items instead.'),
+                );
+                body.append(fieldWrap);
+            } else {
+                row._legacyTextFields = false;
+                const deltaLabel = make('label', 'hud-menu-check');
+                const deltaInput = document.createElement('input');
+                deltaInput.type = 'checkbox';
+                deltaInput.className = 'hud-menu-group-text-delta';
+                deltaInput.checked = fields[0]?.showDelta === true;
+                deltaLabel.append(deltaInput, document.createTextNode('Show change (↑/↓)'));
+                body.append(deltaLabel);
+            }
+        } else if (type === 'list') {
             const fieldWrap = make('div', 'hud-menu-field');
-            fieldWrap.append(make('div', 'hud-menu-label', isList ? 'Entry fields' : 'Fields'));
+            fieldWrap.append(make('div', 'hud-menu-label', 'Entry fields'));
             const list = make('div', 'hud-menu-meter-list hud-menu-group-fields');
-            const fields = isList
-                ? listFieldsOf({ fields: data.type === 'list' ? data.fields : [] })
-                : (data.type === 'text' ? data.fields : []);
-            renderFieldRows(fields, list, isList ? { allowDelta: false } : {});
+            renderFieldRows(
+                listFieldsOf({ fields: data.type === 'list' ? data.fields : [] }),
+                list,
+                { allowDelta: false },
+            );
             const addBtn = make('button', 'hud-menu-btn hud-menu-group-add-field interactable');
             addBtn.type = 'button';
             addBtn.append(makeIcon('fa-solid fa-plus'), document.createTextNode(' Add field'));
             fieldWrap.append(
                 list,
                 addBtn,
-                make('div', 'hud-menu-hint', isList
-                    ? 'Each entry is a summary row with a title; tapping the title expands the remaining fields. The first field is the title, the rest are the details. The AI returns a JSON array of entries.'
-                    : 'One field shows plain text under the item name; two or more become labeled rows with their own icons.'),
+                make('div', 'hud-menu-hint', 'Each entry is a summary row with a title; tapping the title expands the remaining fields. The first field is the title, the rest are the details. The AI returns a JSON array of entries.'),
             );
             body.append(fieldWrap);
         } else if (type === 'value') {
-            body.append(makeGroupNameField(row, 'value'));
             const unitWrap = make('div', 'hud-menu-field');
             const unitLabel = document.createElement('label');
             unitLabel.textContent = 'Unit (optional)';
@@ -3439,7 +3531,6 @@ export function createHudUI(root, options = {}) {
             body.append(unitWrap, deltaLabel);
         } else {
             const subjectCfg = data.type === 'bar' ? (data.subject ?? {}) : {};
-            body.append(makeGroupNameField(row, 'bar'));
 
             const barsWrap = make('div', 'hud-menu-field');
             barsWrap.append(make('div', 'hud-menu-label', 'Bars'));
@@ -3539,6 +3630,7 @@ export function createHudUI(root, options = {}) {
         row.dataset.key = typeof child.key === 'string' ? child.key : '';
         row._originalLabel = typeof child.label === 'string' ? child.label : '';
         row._groupNameDraft = row._originalLabel;
+        row._fontSizeDraft = normalizeFontSize(child.fontSize, null);
         row._originalSubject = child.subject
             ? { ...child.subject, names: [...(child.subject.names ?? [])] }
             : null;
@@ -3561,9 +3653,11 @@ export function createHudUI(root, options = {}) {
         select.addEventListener('change', () => {
             const draft = row.querySelector('.hud-menu-group-name')?.value;
             if (draft !== undefined) row._groupNameDraft = draft;
+            const fontSelect = row.querySelector('.hud-menu-group-font-size');
+            if (fontSelect) row._fontSizeDraft = readFontSizeSelect(fontSelect, { allowDefault: true });
             setSheetError('');
             row._collapsed = false;
-            renderGroupItemBody(row, select.value, { label: row._groupNameDraft });
+            renderGroupItemBody(row, select.value, { label: row._groupNameDraft, fontSize: row._fontSizeDraft });
             updateGroupRemoveButtons();
         });
 
@@ -3684,11 +3778,26 @@ export function createHudUI(root, options = {}) {
             const label = name.slice(0, MAX_LABEL_LENGTH);
             const item = { label, type };
             if (row.dataset.key && row._originalLabel === name) item.key = row.dataset.key;
+            const fontSize = readFontSizeSelect(row.querySelector('.hud-menu-group-font-size'), { allowDefault: true });
+            if (fontSize !== null) item.fontSize = fontSize;
 
             if (type === 'text') {
-                const fieldsResult = readFieldRows(row.querySelector('.hud-menu-group-fields'));
-                if (fieldsResult.error) return { error: `${label}: ${fieldsResult.error}` };
-                item.fields = fieldsResult.fields;
+                const legacyList = row.querySelector('.hud-menu-group-fields');
+                if (row._legacyTextFields && legacyList?.querySelectorAll('.hud-menu-meter-edit').length > 0) {
+                    const fieldsResult = readFieldRows(legacyList);
+                    if (fieldsResult.error) return { error: `${label}: ${fieldsResult.error}` };
+                    item.fields = fieldsResult.fields;
+                } else {
+                    const base = row._textFieldBase && typeof row._textFieldBase === 'object' ? row._textFieldBase : {};
+                    const field = {
+                        key: typeof base.key === 'string' && base.key ? base.key : 'value',
+                        label: typeof base.label === 'string' && base.label ? base.label : 'Value',
+                        emoji: typeof base.emoji === 'string' ? base.emoji : '',
+                        iconPath: typeof base.iconPath === 'string' ? base.iconPath : '',
+                    };
+                    if (row.querySelector('.hud-menu-group-text-delta')?.checked) field.showDelta = true;
+                    item.fields = [field];
+                }
             } else if (type === 'list') {
                 const fieldsResult = readFieldRows(row.querySelector('.hud-menu-group-fields'), {
                     allowDelta: false,
@@ -3736,6 +3845,7 @@ export function createHudUI(root, options = {}) {
             originalFieldIconPaths: fieldIconPathsOf(tracker),
             originalBackgroundPaths: backgroundPathsOf(tracker),
             originalSubject: tracker?.subject ? { ...tracker.subject, names: [...(tracker.subject.names ?? [])] } : null,
+            textFields: tracker?.type === 'text' ? fieldsOf(tracker).map(field => ({ ...field })) : [],
             icon: {
                 emoji: tracker?.emoji ?? '',
                 iconPath: tracker?.iconPath ?? '',
@@ -3758,11 +3868,16 @@ export function createHudUI(root, options = {}) {
         byId('hud_menu_tr_delta_depth').value = String(Number.isFinite(trackerDepth) ? trackerDepth : DEFAULT_DELTA_DEPTH);
         byId('hud_menu_tr_unit').value = tracker?.type === 'value' && typeof tracker.unit === 'string' ? tracker.unit : '';
         byId('hud_menu_tr_value_show_delta').checked = tracker?.type === 'value' && tracker.showDelta === true;
+        renderFontSizeOptions(byId('hud_menu_tr_font_size'), tracker?.fontSize ?? DEFAULT_FONT_SIZE);
         setSelectedSeg('hud_menu_tr_icon_shape', sheet.iconShape);
 
         const trackerBars = tracker?.type === 'bar' ? barsOf(tracker) : [];
         renderBarRows(trackerBars);
-        renderFieldRows(tracker?.type === 'text' ? fieldsOf(tracker) : []);
+        renderFieldRows(sheet.textFields);
+        const legacyText = sheet.textFields.length > 1;
+        setHidden(byId('hud_menu_tr_text_legacy'), !legacyText);
+        setHidden(byId('hud_menu_tr_text_single'), legacyText);
+        byId('hud_menu_tr_text_show_delta').checked = !legacyText && sheet.textFields[0]?.showDelta === true;
         renderListFieldRows(tracker?.type === 'list' ? listFieldsOf(tracker) : []);
         renderGroupItems(tracker?.type === 'group' ? groupChildrenOf(tracker) : []);
 
@@ -3866,19 +3981,41 @@ export function createHudUI(root, options = {}) {
             ? byId('hud_menu_tr_unit').value.replace(/\s+/g, ' ').trim().slice(0, MAX_UNIT_LENGTH)
             : '';
         const valueShowDelta = isValueType && Boolean(byId('hud_menu_tr_value_show_delta').checked);
+        const fontSize = readFontSizeSelect(byId('hud_menu_tr_font_size'));
 
         let fieldsData = [];
         let barsData = [];
         let groupData = [];
         let subjectData = { source: 'single', names: [], keepReplies: null, maxSubjects: null };
 
-        if (type === 'text' || type === 'list') {
-            const fieldsResult = type === 'list' ? readListFieldRows() : readFieldRows();
+        if (type === 'list') {
+            const fieldsResult = readListFieldRows();
             if (fieldsResult.error) {
                 setSheetError(fieldsResult.error);
                 return;
             }
             fieldsData = fieldsResult.fields;
+        } else if (type === 'text') {
+            const legacyFields = byId('hud_menu_tr_fields');
+            const legacyVisible = !byId('hud_menu_tr_text_legacy')?.classList.contains('hud-menu-hidden');
+            if (legacyVisible && legacyFields && legacyFields.querySelectorAll('.hud-menu-meter-edit').length > 0) {
+                const fieldsResult = readFieldRows(legacyFields);
+                if (fieldsResult.error) {
+                    setSheetError(fieldsResult.error);
+                    return;
+                }
+                fieldsData = fieldsResult.fields;
+            } else {
+                const base = currentSheet.textFields?.[0] ?? {};
+                const field = {
+                    key: typeof base.key === 'string' && base.key ? base.key : 'value',
+                    label: typeof base.label === 'string' && base.label ? base.label : 'Value',
+                    emoji: typeof base.emoji === 'string' ? base.emoji : '',
+                    iconPath: typeof base.iconPath === 'string' ? base.iconPath : '',
+                };
+                if (byId('hud_menu_tr_text_show_delta')?.checked) field.showDelta = true;
+                fieldsData = [field];
+            }
         } else if (type === 'bar') {
             const barsResult = readBarRows();
             if (barsResult.error) {
@@ -4077,6 +4214,7 @@ export function createHudUI(root, options = {}) {
             iconShape: currentSheet.iconShape === 'circle' ? 'circle' : 'default',
             background: backgroundData,
             deltaDepth,
+            fontSize,
             hScroll: Boolean(byId('hud_menu_tr_hscroll').checked),
         };
         if (isValueType) {
@@ -4555,21 +4693,6 @@ export function createHudUI(root, options = {}) {
         wireFieldList('hud_menu_tr_fields');
         wireFieldList('hud_menu_tr_list_fields');
 
-        on('hud_menu_tr_add_field', 'click', () => {
-            if (!sheet) return;
-            const list = byId('hud_menu_tr_fields');
-            if (!list) return;
-            const count = list.querySelectorAll('.hud-menu-meter-edit').length;
-            if (count >= MAX_FIELDS) {
-                setSheetError(`A text group can have at most ${MAX_FIELDS} fields.`);
-                return;
-            }
-            setSheetError('');
-            list.append(createFieldRow({}, count));
-            updateFieldRemoveButtons(list);
-            const labels = list.querySelectorAll('.hud-menu-meter-label-input');
-            labels[labels.length - 1]?.focus();
-        });
         on('hud_menu_tr_list_add_field', 'click', () => {
             if (!sheet) return;
             const list = byId('hud_menu_tr_list_fields');
@@ -4613,15 +4736,14 @@ export function createHudUI(root, options = {}) {
             if (addField) {
                 const row = addField.closest('.hud-menu-group-item');
                 const list = row?.querySelector('.hud-menu-group-fields');
-                if (!list) return;
-                const isList = row.dataset.type === 'list';
+                if (!list || row.dataset.type !== 'list') return;
                 const count = list.querySelectorAll('.hud-menu-meter-edit').length;
                 if (count >= MAX_FIELDS) {
-                    setSheetError(`${isList ? 'A list' : 'A text group'} can have at most ${MAX_FIELDS} fields.`);
+                    setSheetError(`A list can have at most ${MAX_FIELDS} fields.`);
                     return;
                 }
                 setSheetError('');
-                list.append(createFieldRow({}, count, isList ? { allowDelta: false } : {}));
+                list.append(createFieldRow({}, count, { allowDelta: false }));
                 updateFieldRemoveButtons(list);
                 const labels = list.querySelectorAll('.hud-menu-meter-label-input');
                 labels[labels.length - 1]?.focus();

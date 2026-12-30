@@ -68,6 +68,13 @@ export const DEFAULT_BAR_MAX = 100;
 export const MAX_LABEL_LENGTH = 60;
 export const MAX_PROMPT_LENGTH = 8000;
 export const MAX_UNIT_LENGTH = 24;
+
+/** Font size percentages for trackers and Group items (100% = normal size). */
+export const MIN_FONT_SIZE = 50;
+export const MAX_FONT_SIZE = 250;
+export const DEFAULT_FONT_SIZE = 100;
+/** Preset choices shown in the Font size selectors. */
+export const FONT_SIZE_OPTIONS = Object.freeze([75, 85, 100, 115, 130, 150, 175, 200]);
 export const MAX_EMOJI_LENGTH = 16;
 export const MAX_TAB_NAME_LENGTH = 40;
 export const MAX_PROFILE_NAME_LENGTH = 60;

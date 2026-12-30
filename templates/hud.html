@@ -175,13 +175,17 @@
                 <div id="hud_menu_tr_type_hint" class="hud-menu-hint"></div>
             </div>
             <div id="hud_menu_tr_text_opts">
-                <div class="hud-menu-field">
-                    <div class="hud-menu-label">Fields</div>
+                <div id="hud_menu_tr_text_single" class="hud-menu-field">
+                    <label class="hud-menu-check">
+                        <input id="hud_menu_tr_text_show_delta" type="checkbox">
+                        <span>Show change (↑/↓)</span>
+                    </label>
+                    <div class="hud-menu-hint">Shows a green ↑ or red ↓ with the amount changed since an earlier AI reply. Uses the Change scan depth below.</div>
+                </div>
+                <div id="hud_menu_tr_text_legacy" class="hud-menu-field hud-menu-hidden">
+                    <div class="hud-menu-label">Legacy fields</div>
                     <div id="hud_menu_tr_fields" class="hud-menu-meter-list"></div>
-                    <button id="hud_menu_tr_add_field" class="hud-menu-btn interactable" type="button">
-                        <i class="fa-solid fa-plus" aria-hidden="true"></i> Add field
-                    </button>
-                    <div class="hud-menu-hint">One field is shown as plain text. Two or more fields become labeled rows inside the same card, and each field can have its own icon.</div>
+                    <div class="hud-menu-hint">This Text tracker still has fields from an older version. New Text trackers hold one value — use a Group for several fields.</div>
                 </div>
             </div>
             <div id="hud_menu_tr_value_opts" class="hud-menu-hidden">
@@ -256,6 +260,11 @@
                     </button>
                     <div class="hud-menu-hint">Each item picks a data type (Text, Value, List or Progress bar) and gets its own settings. The prompt above is shared by the whole group.</div>
                 </div>
+            </div>
+            <div class="hud-menu-field">
+                <label for="hud_menu_tr_font_size">Font size</label>
+                <select id="hud_menu_tr_font_size" class="hud-menu-font-size-select interactable"></select>
+                <div class="hud-menu-hint">Scales the text inside this tracker card. 100% is the normal size; each Group item can also set its own size.</div>
             </div>
             <div class="hud-menu-field">
                 <label class="hud-menu-check">

@@ -49,33 +49,28 @@ A **tab** has a name, an optional emoji, and an optional background image (set i
 | --- | --- |
 | Name | Also used to suggest the JSON key (editable under *Advanced*) |
 | Prompt | What to track, how values change, and how long/format text should be; `{{char}}` and `{{user}}` macros work |
-| Data type | `Text` (one value, or a group of labelled fields in one card), `Value` (a single number with an optional display unit), `List` (a collapsible list of entries with a title and detail fields, e.g. quests), `Progress bar` (one or more bars with label, min, max and color) or `Group` (a bundle of Text, Value, List and Progress bar items sharing one card and prompt) |
-| Icon | Emoji, or an uploaded image. Uploading opens a crop box (square with rounded corners for the **Default** avatar style, or a circle for the **Circle** style) and stores the cropped 128×128 PNG in your SillyTavern user files (each field of a Text group or List tracker, and each Text or List item field inside a Group, can also have its own icon) |
+| Data type | `Text` (one text value), `Value` (a single number with an optional display unit), `List` (a collapsible list of entries with a title and detail fields, e.g. quests), `Progress bar` (one or more bars with label, min, max and color) or `Group` (a bundle of Text, Value, List and Progress bar items sharing one card and prompt) |
+| Icon | Emoji, or an uploaded image. Uploading opens a crop box (square with rounded corners for the **Default** avatar style, or a circle for the **Circle** style) and stores the cropped 128×128 PNG in your SillyTavern user files (each field of a List tracker, and each List item field inside a Group, can also have its own icon) |
+| Font size | 75%, 85%, 100%, 115%, 130%, 150%, 175% or 200% (100% is normal). Scales all text inside this tracker card without changing the layout or prompt. In a Group, each item can set its own Font size as well |
 | Horizontal scrollbar | Off by default — text wraps and bars fit inside the card. Tick **Horizontal scrollbar** to keep text lines and bars at their full width and scroll the card sideways |
 | Background image | Optional, with its own opacity slider: **None**, **Whole card** (one image behind the entire tracker card), or **Title & content** (one image for the tracker title bar and another for the content area, each with its own opacity) |
 | Change scan depth | 2–50 (default 2). How many recent AI replies the change indicator compares: 2 compares the newest reply with the one before it, 3 compares with the reply two replies back, and so on. Used by Text, Progress bar and Value trackers; List trackers don't show change indicators |
 
 Enable switches decide which trackers are actually sent to the AI; disabled ones stay configured but are excluded from the prompt and hidden from the HUD.
 
-Every editable list in the tracker editor — the fields of a Text tracker, the entry fields of a List tracker, the bars of a Progress bar tracker and the items of a Group — has **↑ / ↓** arrow buttons on each row to move that field, bar or item up or down. The order is saved as the order shown on the HUD and, for group items, the order of the keys in the group schema and card. The first row's ↑ and the last row's ↓ are disabled, and the arrows are hidden while the list has only one row.
+Every editable list in the tracker editor — the entry fields of a List tracker (including List items inside a Group), the bars of a Progress bar tracker and the items of a Group — has **↑ / ↓** arrow buttons on each row to move that row up or down. The order is saved as the order shown on the HUD and, for group items, the order of the keys in the group schema and card. The first row's ↑ and the last row's ↓ are disabled, and the arrows are hidden while the list has only one row. (Legacy multi-field Text trackers keep their reorder arrows in the Legacy fields section.)
+
+**Font size** scales the text inside a tracker card (title, values, labels, list entries and deltas) without changing the card's layout size or the AI prompt. 100% is the normal size; the selector offers 75%, 85%, 100%, 115%, 130%, 150%, 175% and 200%. For a **Group**, the group's own Font size sets the card size and is inherited by every item, while each item's **Font size** selector can override it — leave the item on **Default (same as group)** to follow the group, or pick a percentage for that item alone.
 
 The tracker editor's **Icon** section also has an **Avatar style** switch: **Default** uses the rounded-square icon frame, while **Circle** frames the tracker icon as a round avatar in cards and lists. The crop box follows whichever style is selected when you upload an image.
 
 **Background images** are chosen in the **Background image** section of the tracker editor or tab editor. Each image can be uploaded, removed and faded with an **Opacity** slider (0–100%). Uploading a background opens a crop box shaped to the current target: the tracker card's current layout size for **Whole card**, the title bar size for **Title & content → Title**, the content area size for **Title & content → Content**, and the tab button size for a tab. The cropped PNG keeps the box's aspect ratio (rendered at up to 2× for sharpness, longest side capped at 1024 px) and is stored in SillyTavern's user files like icons. If you resize a tracker card after adding a background, the existing image stretches to cover the new box — upload and crop it again to refit it precisely. In **Title & content** mode, the title bar (tracker name and icon) and the content area each get their own image and opacity, so the two parts can have completely different backgrounds. Images are visual only — they don't affect card layout or the AI prompt, and switching between **Whole card** and **Title & content** keeps the images you already chose.
 
-### Text trackers (single value or a group of fields)
+### Text trackers
 
-A **Text** tracker stores text with no length limit — use it for a short value like a mood, a paragraph of inner thoughts, or anything else. The prompt decides what to write and how long it should be. For real numbers, use a **Value** tracker instead so calculations and change indicators are reliable.
+A **Text** tracker stores one text value with no length limit — use it for a short value like a mood, a paragraph of inner thoughts, or anything else. The prompt decides what to write and how long it should be. For real numbers, use a **Value** tracker instead so calculations and change indicators are reliable. Tick **Show change (↑/↓)** in the tracker editor to show a green ↑ or red ↓ with the amount changed since an earlier AI reply (the badge appears when the text is numeric and changed).
 
-A Text tracker can also group **several values in one card**: the tracker name becomes the group title (e.g. *World Status*) and each field is a labelled row inside that same block. Every tracker keeps its own icon, and when there are two or more fields each field can also have its own icon (emoji or uploaded image) shown next to its label. Add fields under **Fields → Add field** in the tracker editor; the prompt describes what each field should contain. With one field the AI returns a plain JSON string (unchanged from before); with two or more fields it returns an object keyed by the field keys:
-
-````
-```hud-menu
-{"mood": "curious", "money": "$40", "world_status": {"time": "Morning", "location": "Market", "weather": "Sunny"}}
-```
-````
-
-Trackers saved before text groups existed load as a one-field Text tracker (`Value`), so they keep working without changes.
+To track several text values in one card, use a **Group** tracker with several **Text** items — each item has its own name, font size and Show change option. Text trackers saved by older versions with multiple fields still load and display as labelled rows; the tracker editor shows a **Legacy fields** section for them (existing fields can still be edited, reordered or removed), but **+ Add field** is gone from Text trackers so new fields can no longer be added.
 
 ### Value trackers (numbers with an optional unit)
 
@@ -152,15 +147,15 @@ Configure it in the tracker editor:
 
 - **Name** is the title of the group card.
 - **Prompt** describes the whole group — what each item is and how the values change.
-- Data type **Group** shows a **Group items** list that starts with one dropdown reading **Choose Data Type**. Press **+ Add item** to add more dropdowns. Each dropdown offers **Text**, **Value**, **List** or **Progress bar**, and picking one opens that type's settings for the item:
-  - **Text**: item name, plus its own **Fields** list (one field = plain text, two or more fields = labelled rows with their own icons).
+- Data type **Group** shows a **Group items** list that starts with one dropdown reading **Choose Data Type**. Press **+ Add item** to add more dropdowns. Each dropdown offers **Text**, **Value**, **List** or **Progress bar**, and picking one opens that type's settings for the item. Every item also has a **Font size** selector — leave it on **Default (same as group)** to follow the group card's Font size, or pick a percentage to size that item on its own:
+  - **Text**: item name and **Show change (↑/↓)** — one text value per item, no field list.
   - **Value**: item name, an optional **Unit** (appended after the number on the HUD, e.g. `gp`) and **Show change (↑/↓)**. The AI returns only the plain number; 0, negative and decimal values all work.
   - **List**: item name, plus its own **Entry fields** list (defaults to **Title** and **Detail**; first field is the summary title, the rest expand when tapped, and each field can have its own icon).
   - **Progress bar**: item name, plus its own **Bars** and **Subjects** settings (Single, Fixed names or From story).
 - Items keep their order, can be moved up or down with the **↑ / ↓** arrows in the item header and removed with the trash button, and a group can hold up to 20 items.
 - Each item with a chosen data type has a small arrow button in its header to collapse its settings. A collapsed item shows a one-line summary (name, type and counts) instead of the full form; the arrow expands it again without losing anything already entered, so you can keep several items of different types compact while editing the rest.
 
-The group is stored under its own JSON key as an object keyed by the item keys. Text items are strings (or objects of fields when they have two or more fields); Value items are plain numbers (the unit is display-only); List items are arrays of entry objects using the list's field keys; Progress bar items are numbers (one bar), objects of bar keys (several bars) or objects keyed by subject names when the item uses subjects. For example:
+The group is stored under its own JSON key as an object keyed by the item keys. Text items are strings (legacy multi-field Text items saved by older versions are objects of fields and still work); Value items are plain numbers (the unit is display-only); List items are arrays of entry objects using the list's field keys; Progress bar items are numbers (one bar), objects of bar keys (several bars) or objects keyed by subject names when the item uses subjects. For example:
 
 ````
 ```hud-menu
@@ -176,7 +171,7 @@ Older settings are migrated automatically: `text` and `prose` become **Text**; `
 
 Any text field, progress bar or Value tracker (not List entries) can show how much its numeric value changed since an earlier AI reply — a green **↑ +N** when it went up and a red **↓ -N** when it went down. It's purely visual and doesn't change the prompt or what the AI sends.
 
-- Tick **Show change (↑/↓)** in the tracker editor on the text field or bar you want to watch (in a text group, on each field row; in a group tracker, on each text field, bar or Value item). The setting is stored per field/bar/item, so you can mix and match in the same card.
+- Tick **Show change (↑/↓)** in the tracker editor for a Text tracker, a bar, or a Value/Text/bar item inside a Group. Legacy multi-field Text trackers keep a checkbox on each legacy field row. The setting is stored per field/bar/item, so you can mix and match in the same card.
 - Set the tracker's **Change scan depth** (2–50, default 2) to choose how far back to compare: depth 2 compares the newest AI reply with the reply before it, depth 3 compares with the reply two replies back, and so on. Each tracker has its own depth.
 - The change is calculated locally from the parsed HUD values in your chat: the HUD builds the value it would show for the chat stopped before the newest reply (or replies) and subtracts it from the current value.
 - The badge only appears when the value is numeric and actually changed — unchanged values, non-numeric text and replies that are too old or missing are left blank.
