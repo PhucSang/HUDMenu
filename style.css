@@ -4,13 +4,19 @@
     --hud-bg: var(--SmartThemeBlurTintColor, rgba(23, 23, 23, 0.96));
     --hud-text: var(--SmartThemeBodyColor, rgb(220, 220, 210));
     --hud-accent: var(--SmartThemeQuoteColor, rgb(225, 138, 36));
-    --hud-border: var(--SmartThemeBorderColor, rgba(0, 0, 0, 0.5));
+    --hud-border: rgba(140, 140, 150, 0.3);
     --hud-surface: rgba(127, 127, 137, 0.14);
     --hud-surface-strong: rgba(127, 127, 137, 0.26);
-    --hud-shadow: rgba(0, 0, 0, 0.4);
+    --hud-danger: #d94b50;
+    --hud-danger-soft: rgba(217, 75, 80, 0.16);
+    --hud-warn: #e2a34a;
+    --hud-radius: 14px;
+    font-size: 15px;
+    line-height: 1.4;
     /*
-     * SillyTavern sets a transform on <html>, which makes it the containing block of
-     * fixed descendants. The HUD lives in its own viewport-sized layer instead.
+     * SillyTavern sets a transform on <html> and position: fixed on <body>, which makes
+     * <html> (height 0) the containing block of position: fixed descendants. So the HUD
+     * lives in its own viewport-sized fixed layer instead of relying on fixed children.
      */
     position: fixed;
     top: 0;
@@ -21,8 +27,14 @@
     height: var(--doc-height, 100dvh);
     z-index: 9500;
     pointer-events: none;
-    font-size: inherit;
-    line-height: 1.4;
+}
+
+#hud_menu_root .hud-menu-fab,
+#hud_menu_root .hud-menu-overlay,
+#hud_menu_root .hud-menu-sheet-backdrop,
+#hud_menu_root .hud-menu-sheet,
+#hud_menu_root .hud-menu-confirm {
+    pointer-events: auto;
 }
 
 #hud_menu_root,
@@ -34,13 +46,10 @@
     display: none !important;
 }
 
-#hud_menu_root button {
+#hud_menu_root button,
+#hud_menu_root input,
+#hud_menu_root textarea {
     font-family: inherit;
-}
-
-#hud_menu_root .hud-menu-fab,
-#hud_menu_root .hud-menu-overlay {
-    pointer-events: auto;
 }
 
 /* ---------- Floating button ---------- */
@@ -49,20 +58,20 @@
     position: absolute;
     right: calc(14px + env(safe-area-inset-right, 0px));
     bottom: calc(96px + env(safe-area-inset-bottom, 0px));
-    z-index: 1;
-    width: 52px;
-    height: 52px;
+    z-index: 5000;
+    width: 54px;
+    height: 54px;
     padding: 0;
     margin: 0;
     border-radius: 50%;
     border: 1px solid var(--hud-accent);
     background: var(--hud-bg);
     color: var(--hud-text);
-    box-shadow: 0 6px 18px var(--hud-shadow);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 20px;
+    font-size: 21px;
     cursor: grab;
     touch-action: none;
     user-select: none;
@@ -85,7 +94,11 @@
 }
 
 #hud_menu_root .hud-menu-fab:focus-visible,
-#hud_menu_root .hud-menu-icon-btn:focus-visible {
+#hud_menu_root .hud-menu-icon-btn:focus-visible,
+#hud_menu_root .hud-menu-btn:focus-visible,
+#hud_menu_root .hud-menu-seg-btn:focus-visible,
+#hud_menu_root .hud-menu-tab:focus-visible,
+#hud_menu_root .hud-menu-list-row:focus-visible {
     outline: 2px solid var(--hud-accent);
     outline-offset: 2px;
 }
@@ -95,7 +108,7 @@
 #hud_menu_root .hud-menu-overlay {
     position: absolute;
     inset: 0;
-    z-index: 2;
+    z-index: 9500;
     display: flex;
     align-items: stretch;
     justify-content: center;
@@ -106,7 +119,8 @@
     display: flex;
     flex-direction: column;
     width: 100%;
-    height: 100%;
+    height: 100vh;
+    height: 100dvh;
     max-width: 100%;
     margin: 0;
     background: var(--hud-bg);
@@ -131,31 +145,11 @@
         max-height: 92dvh;
         border: 1px solid var(--hud-border);
         border-radius: 18px;
-        box-shadow: 0 18px 50px var(--hud-shadow);
+        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
         padding-top: 0;
         padding-bottom: 0;
     }
 }
-
-@media (prefers-reduced-motion: no-preference) {
-    #hud_menu_root .hud-menu-overlay:not(.hud-menu-hidden) .hud-menu-panel {
-        animation: hud-menu-panel-in 0.16s ease-out;
-    }
-}
-
-@keyframes hud-menu-panel-in {
-    from {
-        opacity: 0;
-        transform: translateY(8px);
-    }
-
-    to {
-        opacity: 1;
-        transform: none;
-    }
-}
-
-/* ---------- Header ---------- */
 
 #hud_menu_root .hud-menu-header {
     flex: none;
@@ -163,15 +157,14 @@
     align-items: center;
     gap: 4px;
     min-height: 54px;
-    padding: 8px 8px 6px 14px;
-    border-bottom: 1px solid var(--hud-border);
+    padding: 8px 10px 6px;
 }
 
 #hud_menu_root .hud-menu-title {
     flex: 1;
     min-width: 0;
     margin: 0;
-    font-size: 1.15em;
+    font-size: 18px;
     font-weight: 600;
     letter-spacing: 0.01em;
     white-space: nowrap;
@@ -181,14 +174,14 @@
 
 #hud_menu_root .hud-menu-icon-btn {
     flex: none;
-    width: 44px;
-    height: 44px;
+    width: 40px;
+    height: 40px;
     padding: 0;
     border: none;
     border-radius: 50%;
     background: transparent;
     color: inherit;
-    font-size: 1.1em;
+    font-size: 16px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -204,13 +197,2457 @@
     background: var(--hud-surface-strong);
 }
 
-/* ---------- Content ---------- */
+#hud_menu_root .hud-menu-page {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
 
-#hud_menu_root .hud-menu-content {
+#hud_menu_root .hud-menu-scroll {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
     padding: 12px 14px 26px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+/* ---------- Main page ---------- */
+
+#hud_menu_root .hud-menu-tabbar {
+    flex: none;
+    display: flex;
+    gap: 8px;
+    padding: 6px 12px 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+}
+
+#hud_menu_root .hud-menu-tabbar::-webkit-scrollbar {
+    display: none;
+}
+
+#hud_menu_root .hud-menu-tab {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 38px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+    color: inherit;
+    font-size: 14px;
+    white-space: nowrap;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#hud_menu_root .hud-menu-tab.hud-menu-tab-has-bg::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-image: var(--hud-tab-bg);
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    opacity: var(--hud-tab-bg-opacity, 0.4);
+    pointer-events: none;
+}
+
+#hud_menu_root .hud-menu-tab.is-active {
+    border-color: var(--hud-accent);
+    background: var(--hud-surface-strong);
+    font-weight: 700;
+}
+
+#hud_menu_root .hud-menu-layout-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 0 12px 6px;
+    min-height: 36px;
+}
+
+#hud_menu_root .hud-menu-layout-bar .hud-menu-btn {
+    min-height: 34px;
+    padding: 6px 12px;
+    font-size: 13px;
+    border-radius: 999px;
+}
+
+#hud_menu_root .hud-menu-edit-hint {
+    margin-right: auto;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.3;
+    opacity: 0.72;
+}
+
+#hud_menu_root .hud-menu-edit-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#hud_menu_root .hud-menu-cards {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-gutter: stable;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    padding: 6px 12px 24px;
+    display: block;
+}
+
+#hud_menu_root .hud-menu-canvas {
+    position: relative;
+    width: 100%;
+    min-height: 0;
+}
+
+#hud_menu_root .hud-menu-card {
+    position: absolute;
+    left: 0;
+    top: 0;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    container-type: inline-size;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: var(--hud-radius);
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+    --hud-font-scale: 1;
+}
+
+#hud_menu_root .hud-menu-card.hud-menu-card-has-bg::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background-image: var(--hud-card-bg);
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    opacity: var(--hud-card-bg-opacity, 0.4);
+    pointer-events: none;
+}
+
+#hud_menu_root .hud-menu-card-head {
+    position: relative;
+    isolation: isolate;
+    border-radius: 8px;
+}
+
+#hud_menu_root .hud-menu-card-head.hud-menu-has-bg {
+    overflow: hidden;
+}
+
+#hud_menu_root .hud-menu-card-head.hud-menu-has-bg::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-image: var(--hud-part-bg);
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    opacity: var(--hud-part-bg-opacity, 0.4);
+    pointer-events: none;
+}
+
+/* Card body scrolls vertically; horizontal scrolling is an opt-in tracker setting. */
+#hud_menu_root .hud-menu-card-value {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+}
+
+#hud_menu_root .hud-menu-card-value-bg {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: 10px;
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    pointer-events: none;
+}
+
+/* Split background: the title and content images fill the whole card edge to edge. */
+#hud_menu_root .hud-menu-card.hud-menu-card-bg-split {
+    gap: 0;
+    padding: 0;
+}
+
+#hud_menu_root .hud-menu-card.hud-menu-card-bg-split .hud-menu-card-head {
+    padding: 12px 14px 8px;
+    border-radius: 0;
+}
+
+#hud_menu_root .hud-menu-card.hud-menu-card-bg-split .hud-menu-card-value {
+    padding: 0 14px 12px;
+}
+
+#hud_menu_root .hud-menu-card.hud-menu-card-bg-split .hud-menu-card-value-bg {
+    border-radius: 0;
+}
+
+#hud_menu_root .hud-menu-card.hud-menu-card-bg-split .hud-menu-card-warn {
+    padding: 0 14px 12px;
+}
+
+#hud_menu_root .hud-menu-card-value-bg.is-visible {
+    display: block;
+}
+
+#hud_menu_root .hud-menu-card-value-scroll {
+    position: relative;
+    z-index: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(140, 140, 150, 0.5) transparent;
+}
+
+#hud_menu_root .hud-menu-card-value-scroll::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+#hud_menu_root .hud-menu-card-value-scroll::-webkit-scrollbar-thumb {
+    background: rgba(140, 140, 150, 0.5);
+    border-radius: 999px;
+}
+
+#hud_menu_root .hud-menu-card-value-scroll::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+#hud_menu_root .hud-menu-card-head,
+#hud_menu_root .hud-menu-card-warn {
+    flex: none;
+}
+
+/* Let the resize grip sit in the bottom-right corner of every card. */
+#hud_menu_root .hud-menu-resize {
+    display: none;
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 4;
+    width: 32px;
+    height: 32px;
+    cursor: nwse-resize;
+    touch-action: none;
+    color: var(--hud-accent);
+    background:
+        linear-gradient(135deg, transparent 46%, currentColor 46%, currentColor 52%, transparent 52%,
+            transparent 64%, currentColor 64%, currentColor 70%, transparent 70%);
+    opacity: 0.9;
+}
+
+#hud_menu_root .hud-menu-cards.is-editing .hud-menu-resize {
+    display: block;
+}
+
+#hud_menu_root .hud-menu-cards.is-editing .hud-menu-card {
+    touch-action: none;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    border-style: dashed;
+    border-color: var(--hud-accent);
+}
+
+#hud_menu_root .hud-menu-cards.is-editing .hud-menu-card.is-dragging {
+    cursor: grabbing;
+    z-index: 2;
+    opacity: 0.92;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+
+#hud_menu_root .hud-menu-cards.is-editing .hud-menu-card.is-invalid {
+    border-color: var(--hud-danger);
+    box-shadow: 0 0 0 1px var(--hud-danger);
+}
+
+/* Narrow cards (e.g. 1 of 6 columns on a phone) get a smaller number. */
+@container (max-width: 130px) {
+    #hud_menu_root .hud-menu-number {
+        font-size: calc(18px * var(--hud-font-scale, 1));
+    }
+
+    #hud_menu_root .hud-menu-bar-row .hud-menu-number {
+        font-size: calc(16px * var(--hud-font-scale, 1));
+    }
+
+    #hud_menu_root .hud-menu-range {
+        display: none;
+    }
+
+    #hud_menu_root .hud-menu-meter.is-main .hud-menu-meter-value {
+        font-size: calc(16px * var(--hud-font-scale, 1));
+    }
+}
+
+#hud_menu_root .hud-menu-card-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+#hud_menu_root .hud-menu-card-icon {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    line-height: 1;
+    overflow: hidden;
+}
+
+#hud_menu_root .hud-menu-card-icon img,
+#hud_menu_root .hud-menu-icon-img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: 6px;
+    display: block;
+}
+
+/* Round avatar framing for trackers that use the Circle icon style. */
+#hud_menu_root .hud-menu-card-icon.hud-menu-icon-circle,
+#hud_menu_root .hud-menu-row-icon.hud-menu-icon-circle,
+#hud_menu_root .hud-menu-icon-preview.hud-menu-icon-circle {
+    border-radius: 50%;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+}
+
+#hud_menu_root .hud-menu-card-icon.hud-menu-icon-circle img,
+#hud_menu_root .hud-menu-row-icon.hud-menu-icon-circle img,
+#hud_menu_root .hud-menu-card-icon.hud-menu-icon-circle .hud-menu-icon-img,
+#hud_menu_root .hud-menu-row-icon.hud-menu-icon-circle .hud-menu-icon-img,
+#hud_menu_root .hud-menu-icon-preview.hud-menu-icon-circle img,
+#hud_menu_root .hud-menu-icon-preview.hud-menu-icon-circle .hud-menu-icon-img {
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+#hud_menu_root .hud-menu-card-icon .fa-solid {
+    font-size: 17px;
+    color: var(--hud-accent);
+}
+
+#hud_menu_root .hud-menu-card-label {
+    flex: 1;
+    min-width: 0;
+    font-size: calc(14px * var(--hud-font-scale, 1));
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    opacity: 0.92;
+    overflow-wrap: anywhere;
+}
+
+#hud_menu_root .hud-menu-card-value {
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-number {
+    font-size: calc(26px * var(--hud-font-scale, 1));
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: 0.01em;
+}
+
+/* Value tracker: a single number with an optional unit suffix and change badge. */
+#hud_menu_root .hud-menu-value-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-value-number {
+    font-size: calc(28px * var(--hud-font-scale, 1));
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: 0.01em;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+#hud_menu_root .hud-menu-value-unit {
+    font-size: calc(14px * var(--hud-font-scale, 1));
+    font-weight: 600;
+    line-height: 1.2;
+    opacity: 0.72;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#hud_menu_root .hud-menu-value-row .hud-menu-delta {
+    font-size: calc(14px * var(--hud-font-scale, 1));
+}
+
+#hud_menu_root .hud-menu-bar-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 7px;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-bar-row .hud-menu-number {
+    font-size: calc(21px * var(--hud-font-scale, 1));
+}
+
+#hud_menu_root .hud-menu-range {
+    flex: none;
+    font-size: calc(13px * var(--hud-font-scale, 1));
+    opacity: 0.68;
+    white-space: nowrap;
+}
+
+#hud_menu_root .hud-menu-bar {
+    height: 10px;
+    border-radius: 999px;
+    background: var(--hud-surface-strong);
+    overflow: hidden;
+}
+
+#hud_menu_root .hud-menu-bar-fill {
+    height: 100%;
+    border-radius: inherit;
+    transition: width 0.25s ease;
+}
+
+/* ---------- Subject cards ---------- */
+
+/* Bars fill the card by default; horizontal scrolling is restored by .hud-menu-hscroll. */
+#hud_menu_root .hud-menu-subject-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: auto;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-meter {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-meter-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: calc(12px * var(--hud-font-scale, 1));
+    line-height: 1.2;
+}
+
+#hud_menu_root .hud-menu-meter-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    opacity: 0.78;
+}
+
+#hud_menu_root .hud-menu-meter-label-text {
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-meter-value {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    opacity: 0.72;
+}
+
+#hud_menu_root .hud-menu-meter.is-main .hud-menu-meter-label {
+    font-size: calc(13px * var(--hud-font-scale, 1));
+    font-weight: 600;
+    opacity: 0.95;
+}
+
+#hud_menu_root .hud-menu-meter.is-main .hud-menu-meter-value {
+    font-size: calc(20px * var(--hud-font-scale, 1));
+    font-weight: 700;
+    line-height: 1.1;
+    opacity: 1;
+}
+
+#hud_menu_root .hud-menu-meter.is-main .hud-menu-bar {
+    margin-top: 2px;
+}
+
+#hud_menu_root .hud-menu-bar-thin {
+    height: 7px;
+}
+
+#hud_menu_root .hud-menu-subject-empty-text {
+    font-size: calc(13px * var(--hud-font-scale, 1));
+    line-height: 1.4;
+    opacity: 0.7;
+}
+
+#hud_menu_root .hud-menu-text {
+    font-size: calc(16px * var(--hud-font-scale, 1));
+    line-height: 1.4;
+    /* Lines wrap to the card width by default; .hud-menu-hscroll keeps them as written. */
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#hud_menu_root .hud-menu-text-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-height: 0;
+}
+
+#hud_menu_root .hud-menu-text-field {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-text-field-label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: calc(11px * var(--hud-font-scale, 1));
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    opacity: 0.62;
+}
+
+#hud_menu_root .hud-menu-text-field-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    line-height: 1;
+    letter-spacing: 0;
+    text-transform: none;
+    overflow: hidden;
+}
+
+#hud_menu_root img.hud-menu-text-field-icon {
+    object-fit: contain;
+    border-radius: 4px;
+}
+
+#hud_menu_root .hud-menu-text-field-label-text {
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#hud_menu_root .hud-menu-text-field-value {
+    font-size: calc(15px * var(--hud-font-scale, 1));
+    line-height: 1.35;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* Optional change indicator: green ↑ increase / red ↓ decrease plus the amount. */
+#hud_menu_root .hud-menu-delta {
+    display: inline-flex;
+    align-items: baseline;
+    font-size: calc(12px * var(--hud-font-scale, 1));
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+#hud_menu_root .hud-menu-delta.is-up {
+    color: #58c97a;
+}
+
+#hud_menu_root .hud-menu-delta.is-down {
+    color: #f06b6b;
+}
+
+#hud_menu_root .hud-menu-text-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-text-row .hud-menu-text {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-text-field-value-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-text-field-value-row .hud-menu-text-field-value {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-bar-value-group {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-bar-value-group .hud-menu-delta {
+    font-size: calc(15px * var(--hud-font-scale, 1));
+}
+
+#hud_menu_root .hud-menu-meter-value-group {
+    flex: none;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+}
+
+#hud_menu_root .hud-menu-meter.is-main .hud-menu-meter-value-group .hud-menu-delta {
+    font-size: calc(14px * var(--hud-font-scale, 1));
+}
+
+#hud_menu_root .hud-menu-hscroll .hud-menu-text-row,
+#hud_menu_root .hud-menu-hscroll .hud-menu-text-field-value-row {
+    flex-wrap: nowrap;
+}
+
+#hud_menu_root .hud-menu-meter-delta {
+    font-size: calc(12.5px * var(--hud-font-scale, 1));
+    opacity: 0.9;
+}
+
+#hud_menu_root .hud-menu-prose {
+    font-size: calc(14px * var(--hud-font-scale, 1));
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding-left: 10px;
+    border-left: 2px solid var(--hud-accent);
+    opacity: 0.95;
+}
+
+#hud_menu_root .hud-menu-placeholder {
+    opacity: 0.5;
+}
+
+#hud_menu_root .hud-menu-card-warn {
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
+    font-size: 11.5px;
+    line-height: 1.35;
+    color: var(--hud-warn);
+}
+
+#hud_menu_root .hud-menu-card-warn .fa-solid {
+    font-size: 11px;
+    margin-top: 2px;
+    flex: none;
+}
+
+#hud_menu_root .hud-menu-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 36px 20px;
+    text-align: center;
+}
+
+#hud_menu_root .hud-menu-empty-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+#hud_menu_root .hud-menu-empty-text {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.4;
+    opacity: 0.72;
+    max-width: 260px;
+}
+
+#hud_menu_root .hud-menu-empty .hud-menu-btn {
+    margin-top: 6px;
+}
+
+/* ---------- Settings and tab editor ---------- */
+
+#hud_menu_root .hud-menu-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+#hud_menu_root .hud-menu-section-title {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    opacity: 0.62;
+}
+
+#hud_menu_root .hud-menu-profile-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#hud_menu_root .hud-menu-profile-select {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    padding: 0 10px;
+    margin: 0;
+    border-radius: 10px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+    color: var(--hud-text);
+    font-size: 16px;
+    font-family: inherit;
+    outline: none;
+}
+
+#hud_menu_root .hud-menu-profile-select:focus-visible {
+    outline: 2px solid var(--hud-accent);
+    outline-offset: 2px;
+}
+
+#hud_menu_root .hud-menu-profile-select option {
+    background: var(--hud-bg);
+    color: var(--hud-text);
+}
+
+#hud_menu_root .hud-menu-profile-actions {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#hud_menu_root .hud-menu-profile-actions .hud-menu-icon-btn {
+    width: 38px;
+    height: 38px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+    font-size: 14px;
+}
+
+#hud_menu_root .hud-menu-profile-actions .hud-menu-icon-btn:active {
+    background: var(--hud-surface-strong);
+}
+
+#hud_menu_root .hud-menu-profile-io {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#hud_menu_root .hud-menu-profile-io .hud-menu-btn {
+    flex: 1;
+    min-width: 0;
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+/* ---------- Linked characters ---------- */
+
+#hud_menu_root .hud-menu-profile-links {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 4px;
+}
+
+#hud_menu_root .hud-menu-profile-links-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+#hud_menu_root .hud-menu-profile-links-head .hud-menu-btn {
+    min-height: 38px;
+    padding: 7px 12px;
+    font-size: 13px;
+}
+
+#hud_menu_root .hud-menu-character-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+#hud_menu_root .hud-menu-character-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 4px 4px 4px 5px;
+    border-radius: 999px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+}
+
+#hud_menu_root .hud-menu-character-avatar {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--hud-surface-strong);
+    font-size: 12px;
+    opacity: 0.9;
+}
+
+#hud_menu_root .hud-menu-character-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+#hud_menu_root .hud-menu-character-name {
+    min-width: 0;
+    max-width: 170px;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#hud_menu_root .hud-menu-character-remove {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    font-size: 11px;
+    opacity: 0.75;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#hud_menu_root .hud-menu-character-remove:active {
+    background: var(--hud-surface-strong);
+    opacity: 1;
+}
+
+/* Character picker sheet */
+
+#hud_menu_root .hud-menu-character-search {
+    flex: none;
+    padding: 6px 16px 2px;
+}
+
+#hud_menu_root .hud-menu-character-search input {
+    width: 100%;
+    min-height: 42px;
+    padding: 9px 12px;
+    margin: 0;
+    border-radius: 10px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+    color: inherit;
+    font-size: 16px;
+    line-height: 1.35;
+    outline: none;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+#hud_menu_root .hud-menu-character-search input:focus {
+    border-color: var(--hud-accent);
+}
+
+#hud_menu_root .hud-menu-character-search input::placeholder {
+    color: inherit;
+    opacity: 0.42;
+}
+
+#hud_menu_root .hud-menu-character-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#hud_menu_root .hud-menu-character-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#hud_menu_root .hud-menu-character-option:has(.hud-menu-character-check:checked) {
+    border-color: var(--hud-accent);
+}
+
+#hud_menu_root .hud-menu-character-check {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--hud-accent);
+}
+
+#hud_menu_root .hud-menu-character-option-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+#hud_menu_root .hud-menu-character-option-name {
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#hud_menu_root .hud-menu-character-option-sub {
+    font-size: 12px;
+    opacity: 0.68;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#hud_menu_root .hud-menu-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#hud_menu_root .hud-menu-list-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 10px 12px;
+    margin: 0;
+    border-radius: 12px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+    color: inherit;
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#hud_menu_root button.hud-menu-list-row:active {
+    background: var(--hud-surface-strong);
+}
+
+#hud_menu_root .hud-menu-list-row.is-static {
+    cursor: default;
+}
+
+#hud_menu_root .hud-menu-list-row.is-disabled {
+    opacity: 0.55;
+}
+
+#hud_menu_root .hud-menu-row-icon {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    line-height: 1;
+    overflow: hidden;
+}
+
+#hud_menu_root .hud-menu-row-icon img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: 6px;
+    display: block;
+}
+
+#hud_menu_root .hud-menu-row-icon .fa-solid {
+    font-size: 15px;
+    color: var(--hud-accent);
+    opacity: 0.85;
+}
+
+#hud_menu_root .hud-menu-row-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+#hud_menu_root .hud-menu-row-title {
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#hud_menu_root .hud-menu-row-sub {
+    font-size: 12px;
+    opacity: 0.68;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#hud_menu_root .hud-menu-row-chevron {
+    flex: none;
+    opacity: 0.55;
+    font-size: 12px;
+}
+
+#hud_menu_root .hud-menu-row-actions {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+#hud_menu_root .hud-menu-row-actions .hud-menu-icon-btn {
+    width: 36px;
+    height: 36px;
+    font-size: 14px;
+}
+
+#hud_menu_root .hud-menu-row-actions .hud-menu-icon-btn.is-danger {
+    color: var(--hud-danger);
+}
+
+/* ---------- Form controls ---------- */
+
+#hud_menu_root .hud-menu-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-field > label,
+#hud_menu_root .hud-menu-label {
+    font-size: 13px;
+    font-weight: 600;
+    opacity: 0.9;
+}
+
+#hud_menu_root .hud-menu-req {
+    color: var(--hud-accent);
+}
+
+#hud_menu_root input[type='text'],
+#hud_menu_root input[type='number'],
+#hud_menu_root textarea {
+    width: 100%;
+    min-height: 42px;
+    padding: 9px 12px;
+    margin: 0;
+    border-radius: 10px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+    color: inherit;
+    font-size: 16px;
+    line-height: 1.35;
+    outline: none;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+#hud_menu_root textarea {
+    min-height: 92px;
+    resize: vertical;
+}
+
+#hud_menu_root input:focus,
+#hud_menu_root textarea:focus {
+    border-color: var(--hud-accent);
+}
+
+#hud_menu_root input::placeholder,
+#hud_menu_root textarea::placeholder {
+    color: inherit;
+    opacity: 0.42;
+}
+
+#hud_menu_root input[type='color'] {
+    flex: none;
+    width: 52px;
+    height: 42px;
+    padding: 3px;
+    margin: 0;
+    border-radius: 10px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+    cursor: pointer;
+}
+
+#hud_menu_root .hud-menu-hint {
+    font-size: 12px;
+    line-height: 1.38;
+    opacity: 0.65;
+}
+
+#hud_menu_root .hud-menu-error {
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid rgba(217, 75, 80, 0.45);
+    background: var(--hud-danger-soft);
+    color: var(--hud-text);
+    font-size: 13px;
+    line-height: 1.38;
+}
+
+#hud_menu_root .hud-menu-grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+/* ---------- Subject tracker form ---------- */
+
+#hud_menu_root .hud-menu-meter-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#hud_menu_root .hud-menu-meter-list:empty {
+    display: none;
+}
+
+#hud_menu_root .hud-menu-meter-edit {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+}
+
+#hud_menu_root .hud-menu-meter-edit-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#hud_menu_root .hud-menu-meter-edit-head input[type='text'] {
+    flex: 1;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-field-icon-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#hud_menu_root .hud-menu-field-icon-preview {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 19px;
+    line-height: 1;
+    overflow: hidden;
+}
+
+#hud_menu_root .hud-menu-field-icon-preview .fa-solid {
+    opacity: 0.4;
+    font-size: 14px;
+    color: var(--hud-accent);
+}
+
+#hud_menu_root .hud-menu-field-icon-row .hud-menu-field-emoji {
+    flex: none;
+    width: 68px;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-field-icon-row .hud-menu-btn {
+    flex: 0 0 auto;
+    min-height: 36px;
+    padding: 6px 9px;
+    font-size: 12.5px;
+}
+
+#hud_menu_root .hud-menu-meter-remove {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    opacity: 0.7;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#hud_menu_root .hud-menu-meter-remove:active {
+    background: var(--hud-danger-soft);
+    color: var(--hud-danger);
+    opacity: 1;
+}
+
+#hud_menu_root .hud-menu-meter-edit-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 8px;
+    align-items: end;
+}
+
+#hud_menu_root .hud-menu-meter-edit-grid label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0.9;
+}
+
+#hud_menu_root .hud-menu-meter-edit-grid input[type='color'] {
+    width: 44px;
+    height: 42px;
+}
+
+#hud_menu_root .hud-menu-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+#hud_menu_root .hud-menu-row > .hud-menu-btn {
+    flex: 1;
+}
+
+#hud_menu_root .hud-menu-check {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+#hud_menu_root .hud-menu-check input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--hud-accent);
+}
+
+#hud_menu_root .hud-menu-seg {
+    display: flex;
+    gap: 6px;
+}
+
+#hud_menu_root .hud-menu-seg-btn {
+    flex: 1;
+    min-height: 42px;
+    padding: 8px 6px;
+    border-radius: 10px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+    color: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#hud_menu_root .hud-menu-seg-btn.is-active {
+    border-color: var(--hud-accent);
+    background: var(--hud-surface-strong);
+    box-shadow: inset 0 0 0 1px var(--hud-accent);
+    font-weight: 700;
+}
+
+#hud_menu_root .hud-menu-color-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+#hud_menu_root .hud-menu-swatches {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+#hud_menu_root .hud-menu-swatch {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    margin: 0;
+    border-radius: 50%;
+    border: 1px solid var(--hud-border);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#hud_menu_root .hud-menu-swatch.is-active {
+    outline: 2px solid var(--hud-text);
+    outline-offset: 1px;
+}
+
+#hud_menu_root .hud-menu-icon-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+#hud_menu_root .hud-menu-icon-preview {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    line-height: 1;
+    overflow: hidden;
+}
+
+#hud_menu_root .hud-menu-icon-preview .fa-solid {
+    opacity: 0.4;
+    font-size: 17px;
+}
+
+#hud_menu_root .hud-menu-icon-controls {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+#hud_menu_root .hud-menu-icon-shape {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 2px;
+}
+
+/* ---------- Background image editor ---------- */
+
+#hud_menu_root .hud-menu-bg-opts,
+#hud_menu_root .hud-menu-bg-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 4px;
+}
+
+#hud_menu_root .hud-menu-bg-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 12px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+}
+
+#hud_menu_root .hud-menu-bg-slot-title {
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0.85;
+}
+
+#hud_menu_root .hud-menu-bg-slot-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#hud_menu_root .hud-menu-bg-preview {
+    flex: none;
+    width: 72px;
+    height: 48px;
+    border-radius: 8px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-bg);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+#hud_menu_root .hud-menu-bg-preview-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+#hud_menu_root .hud-menu-bg-preview-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    opacity: 0.4;
+    font-size: 15px;
+}
+
+#hud_menu_root .hud-menu-bg-actions {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+#hud_menu_root .hud-menu-bg-actions .hud-menu-btn {
+    min-height: 38px;
+    padding: 7px 10px;
+    font-size: 13px;
+}
+
+#hud_menu_root .hud-menu-bg-opacity {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+}
+
+#hud_menu_root .hud-menu-bg-opacity > span:first-child {
+    flex: none;
+    width: 50px;
+    opacity: 0.8;
+}
+
+#hud_menu_root .hud-menu-bg-opacity-input {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    margin: 0;
+    accent-color: var(--hud-accent);
+}
+
+#hud_menu_root .hud-menu-bg-opacity-value {
+    flex: none;
+    width: 38px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.8;
+}
+
+#hud_menu_root .hud-menu-icon-controls #hud_menu_tr_emoji {
+    width: 84px;
+    flex: none;
+}
+
+#hud_menu_root .hud-menu-icon-controls .hud-menu-btn {
+    min-height: 40px;
+    padding: 7px 10px;
+    font-size: 13px;
+}
+
+#hud_menu_root .hud-menu-advanced {
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+}
+
+#hud_menu_root .hud-menu-advanced summary {
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    outline: none;
+}
+
+#hud_menu_root .hud-menu-advanced[open] summary {
+    margin-bottom: 10px;
+}
+
+/* ---------- Buttons ---------- */
+
+#hud_menu_root .hud-menu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 42px;
+    padding: 9px 14px;
+    margin: 0;
+    border-radius: 10px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+    color: inherit;
+    font-size: 14px;
+    line-height: 1.2;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#hud_menu_root .hud-menu-btn:active {
+    transform: scale(0.985);
+}
+
+#hud_menu_root .hud-menu-btn-primary {
+    border-color: transparent;
+    background: var(--hud-accent);
+    color: #1b1b1b;
+    font-weight: 700;
+}
+
+#hud_menu_root .hud-menu-btn-danger {
+    border-color: transparent;
+    background: var(--hud-danger);
+    color: #ffffff;
+    font-weight: 600;
+}
+
+/* ---------- Switch ---------- */
+
+#hud_menu_root .hud-menu-switch {
+    position: relative;
+    flex: none;
+    width: 40px;
+    height: 24px;
+    display: inline-flex;
+}
+
+#hud_menu_root .hud-menu-switch input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+    z-index: 1;
+}
+
+#hud_menu_root .hud-menu-switch-slider {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: var(--hud-surface-strong);
+    border: 1px solid var(--hud-border);
+    transition: background 0.15s ease;
+}
+
+#hud_menu_root .hud-menu-switch-slider::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--hud-text);
+    opacity: 0.85;
+    transition: transform 0.15s ease;
+}
+
+#hud_menu_root .hud-menu-switch input:checked + .hud-menu-switch-slider {
+    background: var(--hud-accent);
+    border-color: transparent;
+}
+
+#hud_menu_root .hud-menu-switch input:checked + .hud-menu-switch-slider::after {
+    transform: translateX(16px);
+    background: #1b1b1b;
+    opacity: 1;
+}
+
+#hud_menu_root .hud-menu-switch input:focus-visible + .hud-menu-switch-slider {
+    outline: 2px solid var(--hud-accent);
+    outline-offset: 2px;
+}
+
+/* ---------- Tracker sheet ---------- */
+
+#hud_menu_root .hud-menu-sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 9600;
+    background: rgba(0, 0, 0, 0.55);
+}
+
+#hud_menu_root .hud-menu-sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 9601;
+    width: 100%;
+    max-width: 560px;
+    max-height: 92vh;
+    max-height: 92dvh;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    background: var(--hud-bg);
+    color: var(--hud-text);
+    border: 1px solid var(--hud-border);
+    border-bottom: none;
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.45);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    overflow: hidden;
+}
+
+#hud_menu_root .hud-menu-sheet-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 10px 4px 16px;
+}
+
+#hud_menu_root .hud-menu-sheet-head h3 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+}
+
+#hud_menu_root .hud-menu-sheet-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    padding: 8px 16px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+#hud_menu_root .hud-menu-sheet-scroll .hud-menu-field {
+    margin: 0;
+}
+
+#hud_menu_root .hud-menu-sheet-scroll #hud_menu_tr_number_opts {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+#hud_menu_root .hud-menu-sheet-scroll #hud_menu_tr_number_opts .hud-menu-grid-2 {
+    margin-bottom: 0;
+}
+
+#hud_menu_root .hud-menu-sheet-scroll #hud_menu_tr_subject_opts,
+#hud_menu_root .hud-menu-sheet-scroll #hud_menu_tr_fixed_opts,
+#hud_menu_root .hud-menu-sheet-scroll #hud_menu_tr_dynamic_opts {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+#hud_menu_root .hud-menu-sheet-scroll #hud_menu_tr_subject_opts .hud-menu-grid-2 {
+    margin-bottom: 0;
+}
+
+#hud_menu_root .hud-menu-sheet-foot {
+    flex: none;
+    display: flex;
+    gap: 10px;
+    padding: 10px 16px 12px;
+    border-top: 1px solid var(--hud-border);
+}
+
+#hud_menu_root .hud-menu-sheet-foot .hud-menu-btn {
+    flex: 1;
+}
+
+/* ---------- Confirm dialog ---------- */
+
+#hud_menu_root .hud-menu-confirm {
+    position: absolute;
+    inset: 0;
+    z-index: 9700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(0, 0, 0, 0.55);
+}
+
+#hud_menu_root .hud-menu-confirm-box {
+    width: 100%;
+    max-width: 340px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 18px;
+    border-radius: 16px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-bg);
+    color: var(--hud-text);
+    box-shadow: 0 16px 44px rgba(0, 0, 0, 0.5);
+}
+
+#hud_menu_root .hud-menu-confirm-box h3 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+}
+
+/* ---------- Icon crop dialog ---------- */
+
+#hud_menu_root .hud-menu-crop-box {
+    width: 100%;
+    max-width: 360px;
+    max-height: 92vh;
+    max-height: 92dvh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    border-radius: 16px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-bg);
+    color: var(--hud-text);
+    box-shadow: 0 16px 44px rgba(0, 0, 0, 0.5);
+}
+
+#hud_menu_root .hud-menu-crop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+#hud_menu_root .hud-menu-crop-head h3 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+}
+
+#hud_menu_root .hud-menu-crop-stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 0;
+}
+
+#hud_menu_root .hud-menu-crop-viewport {
+    position: relative;
+    width: min(68vw, 260px);
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
+    border-radius: 12px;
+    background: rgba(0, 0, 0, 0.6);
+    touch-action: none;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#hud_menu_root .hud-menu-crop-viewport:active {
+    cursor: grabbing;
+}
+
+#hud_menu_root .hud-menu-crop-image {
+    position: absolute;
+    display: block;
+    max-width: none;
+    max-height: none;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-drag: none;
+    will-change: left, top, width, height;
+}
+
+#hud_menu_root .hud-menu-crop-mask {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border: 2px solid rgba(255, 255, 255, 0.85);
+    border-radius: 14%;
+    box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.55);
+    box-sizing: border-box;
+}
+
+#hud_menu_root .hud-menu-crop.is-circle .hud-menu-crop-mask {
+    border-radius: 50%;
+}
+
+#hud_menu_root .hud-menu-crop.is-background .hud-menu-crop-mask {
+    border-radius: 6px;
+}
+
+/* Image blocks: the crop frame takes the block's border shape (Normal corners or Round). */
+#hud_menu_root .hud-menu-crop.is-image-block .hud-menu-crop-viewport,
+#hud_menu_root .hud-menu-crop.is-image-block .hud-menu-crop-mask {
+    border-radius: var(--hud-crop-radius, 14px);
+}
+
+#hud_menu_root .hud-menu-crop-zoom {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+#hud_menu_root .hud-menu-crop-zoom input[type='range'] {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    margin: 0;
+    accent-color: var(--hud-accent);
+}
+
+#hud_menu_root .hud-menu-crop-box .hud-menu-hint {
+    font-size: 12px;
+    line-height: 1.38;
+    opacity: 0.7;
+}
+
+#hud_menu_root .hud-menu-confirm-box p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.42;
+    opacity: 0.85;
+    overflow-wrap: anywhere;
+}
+
+/* ---------- Group cards ---------- */
+
+#hud_menu_root .hud-menu-group-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    width: auto;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-group-list .hud-menu-group-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding-bottom: 9px;
+    border-bottom: 1px solid var(--hud-border);
+}
+
+#hud_menu_root .hud-menu-group-list .hud-menu-group-item:last-child {
+    padding-bottom: 0;
+    border-bottom: none;
+}
+
+#hud_menu_root .hud-menu-group-item-title {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: calc(11px * var(--hud-font-scale, 1));
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    opacity: 0.62;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#hud_menu_root .hud-menu-group-item-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    line-height: 1;
+    letter-spacing: 0;
+    text-transform: none;
+    overflow: hidden;
+}
+
+#hud_menu_root img.hud-menu-group-item-icon {
+    object-fit: contain;
+    border-radius: 4px;
+}
+
+#hud_menu_root .hud-menu-group-item-title-text {
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* ---------- Image blocks (decorative, no header or value) ---------- */
+
+#hud_menu_root .hud-menu-card.hud-menu-image-card {
+    display: block;
+    padding: 0;
+    gap: 0;
+}
+
+#hud_menu_root .hud-menu-image-fill {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+#hud_menu_root .hud-menu-image-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    min-height: 48px;
+    color: var(--hud-accent);
+    opacity: 0.55;
+    font-size: 24px;
+}
+
+#hud_menu_root .hud-menu-image-card.hud-menu-image-normal {
+    border-radius: var(--hud-radius);
+}
+
+#hud_menu_root .hud-menu-image-card.hud-menu-image-round {
+    border-radius: 50%;
+}
+
+#hud_menu_root .hud-menu-group-list .hud-menu-group-item.hud-menu-group-image-item,
+#hud_menu_root .hud-menu-group-list.is-freeform .hud-menu-group-item.hud-menu-group-image-item,
+#hud_menu_root .hud-menu-group-list.is-freeform .hud-menu-group-item.hud-menu-group-image-item:last-child {
+    position: relative;
+    height: 140px;
+    padding: 0;
+    border-bottom: none;
+    overflow: hidden;
+}
+
+#hud_menu_root .hud-menu-group-image-item.is-normal {
+    border-radius: 8px;
+}
+
+#hud_menu_root .hud-menu-group-image-item.is-round {
+    border-radius: 50%;
+}
+
+#hud_menu_root .hud-menu-group-item .hud-menu-value-number {
+    font-size: calc(24px * var(--hud-font-scale, 1));
+}
+
+#hud_menu_root .hud-menu-group-item .hud-menu-list-entries {
+    width: 100%;
+}
+
+#hud_menu_root .hud-menu-group-item .hud-menu-subject-bars {
+    gap: 6px;
+}
+
+#hud_menu_root .hud-menu-group-subjects {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: auto;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-group-subject-block {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-group-subject-name {
+    font-size: calc(12px * var(--hud-font-scale, 1));
+    font-weight: 600;
+    opacity: 0.85;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* ---------- List cards (collapsible summary entries) ---------- */
+
+#hud_menu_root .hud-menu-list-entries {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-list-entry {
+    min-width: 0;
+    border: 1px solid var(--hud-border);
+    border-radius: 10px;
+    background: var(--hud-surface);
+    overflow: hidden;
+}
+
+#hud_menu_root .hud-menu-list-summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    min-height: 38px;
+    margin: 0;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#hud_menu_root .hud-menu-list-summary.is-static {
+    cursor: default;
+}
+
+#hud_menu_root .hud-menu-list-summary:active:not(.is-static) {
+    background: var(--hud-surface-strong);
+}
+
+#hud_menu_root .hud-menu-list-title-wrap {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#hud_menu_root .hud-menu-list-title-icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    line-height: 1;
+    overflow: hidden;
+}
+
+#hud_menu_root img.hud-menu-list-title-icon {
+    object-fit: contain;
+    border-radius: 4px;
+}
+
+#hud_menu_root .hud-menu-list-title {
+    flex: 1;
+    min-width: 0;
+    font-size: calc(14px * var(--hud-font-scale, 1));
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#hud_menu_root .hud-menu-list-chevron {
+    flex: none;
+    font-size: 11px;
+    opacity: 0.65;
+    transition: transform 0.15s ease;
+}
+
+#hud_menu_root .hud-menu-list-entry.is-expanded .hud-menu-list-chevron {
+    transform: rotate(180deg);
+}
+
+#hud_menu_root .hud-menu-list-detail {
+    display: none;
+    padding: 0 10px 10px;
+    min-width: 0;
+}
+
+#hud_menu_root .hud-menu-list-entry.is-expanded .hud-menu-list-detail {
+    display: block;
+}
+
+/* Opt-in horizontal scrolling (per tracker): keep text lines and bars at full width. */
+#hud_menu_root .hud-menu-hscroll .hud-menu-card-value-scroll {
+    overflow-x: auto;
+}
+
+#hud_menu_root .hud-menu-hscroll .hud-menu-text,
+#hud_menu_root .hud-menu-hscroll .hud-menu-prose,
+#hud_menu_root .hud-menu-hscroll .hud-menu-text-field-label-text,
+#hud_menu_root .hud-menu-hscroll .hud-menu-text-field-value,
+#hud_menu_root .hud-menu-hscroll .hud-menu-group-item-title,
+#hud_menu_root .hud-menu-hscroll .hud-menu-group-item-title-text,
+#hud_menu_root .hud-menu-hscroll .hud-menu-group-subject-name,
+#hud_menu_root .hud-menu-hscroll .hud-menu-list-title {
+    white-space: pre;
+    overflow-wrap: normal;
+}
+
+#hud_menu_root .hud-menu-hscroll .hud-menu-meter-label {
+    white-space: nowrap;
+    overflow-wrap: normal;
+}
+
+#hud_menu_root .hud-menu-hscroll .hud-menu-bar-row {
+    flex-wrap: nowrap;
+    min-width: max-content;
+}
+
+#hud_menu_root .hud-menu-hscroll .hud-menu-subject-bars,
+#hud_menu_root .hud-menu-hscroll .hud-menu-group-list,
+#hud_menu_root .hud-menu-hscroll .hud-menu-group-subjects,
+#hud_menu_root .hud-menu-hscroll .hud-menu-list-entries {
+    width: max-content;
+    min-width: 100%;
+}
+
+#hud_menu_root .hud-menu-hscroll .hud-menu-value-row {
+    flex-wrap: nowrap;
+    min-width: max-content;
+}
+
+#hud_menu_root .hud-menu-hscroll .hud-menu-value-unit {
+    white-space: pre;
+    overflow-wrap: normal;
+}
+
+/* ---------- Group item freeform layout (Customize layout mode) ---------- */
+
+#hud_menu_root .hud-menu-group-list.is-freeform {
+    position: relative;
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+}
+
+#hud_menu_root .hud-menu-hscroll .hud-menu-group-list.is-freeform {
+    width: 100%;
+    min-width: 100%;
+}
+
+#hud_menu_root .hud-menu-group-list.is-freeform .hud-menu-group-item {
+    position: absolute;
+    min-width: 0;
+    overflow: hidden;
+}
+
+#hud_menu_root .hud-menu-group-list.is-freeform .hud-menu-group-item:last-child {
+    padding-bottom: 9px;
+    border-bottom: 1px solid var(--hud-border);
+}
+
+#hud_menu_root .hud-menu-group-resize {
+    display: none;
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 4;
+    width: 26px;
+    height: 26px;
+    cursor: nwse-resize;
+    touch-action: none;
+    color: var(--hud-accent);
+    background:
+        linear-gradient(135deg, transparent 46%, currentColor 46%, currentColor 52%, transparent 52%,
+            transparent 64%, currentColor 64%, currentColor 70%, transparent 70%);
+    opacity: 0.9;
+}
+
+#hud_menu_root .hud-menu-cards.is-editing .hud-menu-group-list:not(.is-freeform) .hud-menu-group-item {
+    position: relative;
+}
+
+#hud_menu_root .hud-menu-cards.is-editing .hud-menu-group-list .hud-menu-group-item {
+    touch-action: none;
+    border: 1px dashed var(--hud-accent);
+    border-radius: 8px;
+    padding: 6px;
+    cursor: grab;
+}
+
+#hud_menu_root .hud-menu-cards.is-editing .hud-menu-group-list .hud-menu-group-item.hud-menu-group-image-item {
+    padding: 0;
+}
+
+#hud_menu_root .hud-menu-cards.is-editing .hud-menu-group-list .hud-menu-group-item.is-dragging {
+    cursor: grabbing;
+    z-index: 2;
+    opacity: 0.92;
+}
+
+#hud_menu_root .hud-menu-cards.is-editing .hud-menu-group-list .hud-menu-group-item.is-invalid {
+    border-color: var(--hud-danger);
+    box-shadow: 0 0 0 1px var(--hud-danger);
+}
+
+#hud_menu_root .hud-menu-cards.is-editing .hud-menu-group-list .hud-menu-group-item .hud-menu-group-resize {
+    display: block;
+}
+
+/* ---------- Reorder arrows in editor lists ---------- */
+
+#hud_menu_root .hud-menu-move-btn {
+    flex: none;
+    width: 34px;
+    height: 40px;
+    padding: 0;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    opacity: 0.72;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#hud_menu_root .hud-menu-move-btn:active:not(:disabled) {
+    background: var(--hud-surface-strong);
+    opacity: 1;
+}
+
+#hud_menu_root .hud-menu-move-btn:disabled {
+    opacity: 0.25;
+    cursor: default;
+}
+
+/* ---------- Group item editor ---------- */
+
+#hud_menu_root .hud-menu-group-items {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+#hud_menu_root .hud-menu-group-items .hud-menu-group-item {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px;
+    border-radius: 12px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+}
+
+#hud_menu_root .hud-menu-group-item-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#hud_menu_root .hud-menu-font-size-select {
+    width: 100%;
+    min-height: 42px;
+    padding: 0 10px;
+    margin: 0;
+    border-radius: 10px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-surface);
+    color: inherit;
+    font-size: 16px;
+    font-family: inherit;
+    outline: none;
+}
+
+#hud_menu_root .hud-menu-font-size-select:focus-visible {
+    outline: 2px solid var(--hud-accent);
+    outline-offset: 2px;
+}
+
+#hud_menu_root .hud-menu-font-size-select option {
+    background: var(--hud-bg);
+    color: var(--hud-text);
+}
+
+#hud_menu_root .hud-menu-group-type-select {
+    flex: 1;
+    min-width: 0;
+    height: 42px;
+    padding: 0 10px;
+    margin: 0;
+    border-radius: 10px;
+    border: 1px solid var(--hud-border);
+    background: var(--hud-bg);
+    color: var(--hud-text);
+    font-size: 16px;
+    font-family: inherit;
+    outline: none;
+}
+
+#hud_menu_root .hud-menu-group-type-select:focus-visible {
+    outline: 2px solid var(--hud-accent);
+    outline-offset: 2px;
+}
+
+#hud_menu_root .hud-menu-group-type-select option {
+    background: var(--hud-bg);
+    color: var(--hud-text);
+}
+
+#hud_menu_root .hud-menu-group-remove {
+    color: var(--hud-danger);
+}
+
+#hud_menu_root .hud-menu-group-collapse {
+    color: inherit;
+    opacity: 0.8;
+}
+
+#hud_menu_root .hud-menu-group-summary {
+    display: none;
+    min-width: 0;
+    font-size: 12.5px;
+    line-height: 1.35;
+    opacity: 0.72;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#hud_menu_root .hud-menu-group-items .hud-menu-group-item.is-collapsed {
+    gap: 4px;
+}
+
+#hud_menu_root .hud-menu-group-items .hud-menu-group-item.is-collapsed .hud-menu-group-summary {
+    display: block;
+}
+
+#hud_menu_root .hud-menu-group-items .hud-menu-group-item.is-collapsed .hud-menu-group-body {
+    display: none;
+}
+
+#hud_menu_root .hud-menu-group-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+#hud_menu_root .hud-menu-group-body .hud-menu-meter-edit {
+    background: var(--hud-bg);
+}
+
+#hud_menu_root .hud-menu-group-dynamic .hud-menu-grid-2 {
+    margin-bottom: 0;
+}
+
+/* ---------- Reduced motion ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+    #hud_menu_root .hud-menu-fab,
+    #hud_menu_root .hud-menu-bar-fill,
+    #hud_menu_root .hud-menu-switch-slider,
+    #hud_menu_root .hud-menu-switch-slider::after,
+    #hud_menu_root .hud-menu-btn {
+        transition: none;
+    }
 }

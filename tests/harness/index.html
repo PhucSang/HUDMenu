@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>HUD Menu test harness</title>
+    <link rel="stylesheet" href="../../style.css">
+    <style>
+        /* Mirror SillyTavern's layout shell (transform on <html>, fixed <body>) so that
+           fixed-position regressions like the floating button going off-screen show up here. */
+        html { margin: 0; padding: 0; -webkit-transform: translateZ(0); }
+        body {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100dvh;
+            overflow: hidden;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+            background: #16161a;
+            color: #dcdcd2;
+            --SmartThemeBodyColor: rgb(220, 220, 210);
+            --SmartThemeQuoteColor: rgb(225, 138, 36);
+            --SmartThemeBlurTintColor: rgba(23, 23, 23, 1);
+            --SmartThemeBorderColor: rgba(0, 0, 0, 0.5);
+        }
+
+        /* Harness only: tiny glyph fallback so Font Awesome icons are visible without ST. */
+        .fa-solid::before { content: 'CF'; font-size: 0.75em; }
+        .fa-gear::before { content: '99'; }
+        .fa-xmark::before { content: '¹5'; }
+        .fa-plus::before { content: '+'; }
+        .fa-arrow-left::before { content: '90'; }
+        .fa-chevron-right::before { content: 'A'; }
+        .fa-pen::before { content: '¸E'; }
+        .fa-trash::before { content: '¹6'; }
+        .fa-upload::before { content: '91'; }
+        .fa-folder::before { content: '³7'; }
+        .fa-image::before { content: 'A1'; }
+        .fa-chart-simple::before { content: 'A4'; }
+        .fa-triangle-exclamation::before { content: '!'; }
+        .fa-table-columns::before { content: '³0'; }
+        .fa-chevron-up::before { content: '^'; }
+        .fa-chevron-down::before { content: 'v'; }
+    </style>
+</head>
+<body>
+    <script src="./mock-st.js"></script>
+    <script type="module">
+        import * as hud from '../../index.js';
+        window.__hud = hud;
+        hud.onActivate();
+        window.__hudActivated = true;
+    </script>
+</body>
+</html>
