@@ -1,5 +1,6 @@
 import {
     BACKGROUND_MODES,
+    DEFAULT_AGENT_SCAN_DEPTH,
     DEFAULT_BACKGROUND_OPACITY,
     DEFAULT_BAR_COLOR,
     DEFAULT_BAR_MAX,
@@ -8,9 +9,14 @@ import {
     DEFAULT_LIST_FIELDS,
     FONT_SIZE_OPTIONS,
     ICON_ACCEPT,
+    MAX_AGENT_SCAN_DEPTH,
     MAX_BARS,
     MAX_DELTA_DEPTH,
     MAX_EMOJI_LENGTH,
+    MAX_ENDPOINT_MODEL_LENGTH,
+    MAX_ENDPOINT_NAME_LENGTH,
+    MAX_ENDPOINT_URL_LENGTH,
+    MAX_ENDPOINTS,
     MAX_FIELDS,
     MAX_GROUP_ITEMS,
     MAX_KEEP_REPLIES,
@@ -21,11 +27,14 @@ import {
     MAX_TAB_NAME_LENGTH,
     MAX_UNIT_LENGTH,
     METER_COLORS,
+    MIN_AGENT_SCAN_DEPTH,
     MIN_DELTA_DEPTH,
     MODULE_NAME,
+    TRACKING_METHODS,
 } from './config.js';
 import {
     allIconPaths,
+    addEndpoint,
     addImportedProfile,
     characterLinkKey,
     characterMatchesLink,
@@ -33,9 +42,11 @@ import {
     createBlankProfile,
     createTab,
     createTracker,
+    deleteEndpoint,
     deleteProfile,
     findTab,
     findTracker,
+    getActiveEndpoint,
     getActiveProfile,
     getSettings,
     isKeyTaken,
@@ -50,6 +61,8 @@ import {
     slugify,
     uid,
 } from './store.js';
+import { DEFAULT_TRACKER_SYSTEM_PROMPT } from './prompt.js';
+import { endpointHost, fetchEndpointModels, isValidEndpointUrl, normalizeEndpointUrl } from './agent.js';
 import {
     ICON_CROP_MAX_ZOOM,
     backgroundCropOutputSize,
@@ -333,6 +346,7 @@ export function createHudUI(root, options = {}) {
     let layoutDrag = null;
     let crop = null;
     let tabBgDraft = null;
+    let endpointEditingId = null;
     const tabBoxCache = new Map();
     const cardBoxCache = new Map();
     const expandedListEntries = new Set();
@@ -1812,6 +1826,7 @@ export function createHudUI(root, options = {}) {
         const settings = getSettings();
         renderProfileSelect(settings);
         renderProfileLinks(settings);
+        renderTrackingSettings(settings);
 
         const list = byId('hud_menu_settings_tabs');
         list.replaceChildren();
@@ -1846,6 +1861,280 @@ export function createHudUI(root, options = {}) {
         byId('hud_menu_show_fab').checked = settings.ui.buttonVisible !== false;
     }
 
+    /* ---------- Tracking method and tracker agent ---------- */
+
+    function renderTrackingSettings(settings) {
+        const tracking = settings.tracking;
+        setSelectedSeg('hud_menu_tracking_method', tracking.method);
+        const isCustom = tracking.method === 'custom-api';
+        setHidden(byId('hud_menu_custom_api_opts'), !isCustom);
+        const hint = byId('hud_menu_tracking_hint');
+        if (hint) {
+            hint.textContent = isCustom
+                ? 'A separate tracker AI reads the latest messages and the current tracker values after every AI reply, then writes the updated JSON into that reply.'
+                : 'The roleplay AI writes the tracker JSON block at the end of each reply, as before.';
+        }
+        if (!isCustom) return;
+
+        const summary = byId('hud_menu_agent_endpoint_summary');
+        if (summary) {
+            const endpoint = getActiveEndpoint(settings);
+            if (endpoint) {
+                const host = endpointHost(endpoint.baseUrl);
+                summary.textContent = `${endpoint.name} · ${endpoint.model || 'No model'}${host ? ` · ${host}` : ''}`;
+            } else {
+                summary.textContent = 'No endpoint yet. Open Configure API to add an endpoint and choose a model.';
+            }
+        }
+
+        const promptBox = byId('hud_menu_agent_system_prompt');
+        if (promptBox && document.activeElement !== promptBox) {
+            promptBox.value = tracking.systemPrompt || DEFAULT_TRACKER_SYSTEM_PROMPT;
+        }
+        const depthInput = byId('hud_menu_agent_scan_depth');
+        if (depthInput && document.activeElement !== depthInput) {
+            depthInput.value = String(tracking.scanDepth);
+        }
+    }
+
+    /* ---------- Custom API endpoints ---------- */
+
+    function renderApiPage() {
+        const settings = getSettings();
+        const list = byId('hud_menu_endpoint_list');
+        if (!list) return;
+        list.replaceChildren();
+        const endpoints = settings.tracking.endpoints;
+
+        if (endpoints.length === 0) {
+            list.append(make('div', 'hud-menu-hint', 'No endpoints yet. Add an OpenAI-compatible endpoint and choose its model.'));
+        }
+
+        for (const endpoint of endpoints) {
+            const active = endpoint.id === settings.tracking.activeEndpointId;
+            const row = make('div', `hud-menu-list-row is-static${active ? ' is-active' : ''}`);
+
+            const icon = make('span', 'hud-menu-row-icon');
+            icon.append(makeIcon('fa-solid fa-plug'));
+
+            const main = make('span', 'hud-menu-row-main');
+            const host = endpointHost(endpoint.baseUrl);
+            main.append(
+                make('span', 'hud-menu-row-title', endpoint.name),
+                make('span', 'hud-menu-row-sub', `${endpoint.model || 'No model'}${host ? ` · ${host}` : ''}`),
+            );
+
+            const actions = make('span', 'hud-menu-row-actions');
+
+            const useButton = make('button', `hud-menu-icon-btn interactable${active ? ' is-active' : ''}`);
+            useButton.type = 'button';
+            useButton.title = active ? 'Active endpoint' : 'Use this endpoint';
+            useButton.setAttribute('aria-label', active ? `${endpoint.name} is active` : `Use ${endpoint.name}`);
+            useButton.append(makeIcon('fa-solid fa-circle-check'));
+            useButton.addEventListener('click', () => activateEndpoint(endpoint.id));
+
+            const editButton = make('button', 'hud-menu-icon-btn interactable');
+            editButton.type = 'button';
+            editButton.title = 'Edit';
+            editButton.setAttribute('aria-label', `Edit ${endpoint.name}`);
+            editButton.append(makeIcon('fa-solid fa-pen'));
+            editButton.addEventListener('click', () => openEndpointSheet(endpoint));
+
+            const deleteButton = make('button', 'hud-menu-icon-btn is-danger interactable');
+            deleteButton.type = 'button';
+            deleteButton.title = 'Delete';
+            deleteButton.setAttribute('aria-label', `Delete ${endpoint.name}`);
+            deleteButton.append(makeIcon('fa-solid fa-trash'));
+            deleteButton.addEventListener('click', () => { void deleteEndpointFlow(endpoint); });
+
+            actions.append(useButton, editButton, deleteButton);
+            row.append(icon, main, actions);
+            list.append(row);
+        }
+    }
+
+    function activateEndpoint(endpointId) {
+        const settings = getSettings();
+        if (!settings.tracking.endpoints.some(endpoint => endpoint.id === endpointId)) return;
+        if (settings.tracking.activeEndpointId === endpointId) return;
+        settings.tracking.activeEndpointId = endpointId;
+        saveSettings();
+        renderApiPage();
+        options.onTrackingChanged?.();
+    }
+
+    async function deleteEndpointFlow(endpoint) {
+        const ok = await confirmDialog({
+            title: 'Delete endpoint?',
+            text: `Delete "${endpoint.name}"? Its API key stays in SillyTavern's key manager.`,
+            confirmLabel: 'Delete',
+        });
+        if (!ok) return;
+        const settings = getSettings();
+        const removed = deleteEndpoint(settings, endpoint.id);
+        if (!removed) return;
+        saveSettings();
+        renderApiPage();
+        options.onTrackingChanged?.();
+        notify('success', 'Endpoint deleted');
+    }
+
+    function updateEndpointKeyButton() {
+        const container = byId('hud_menu_ep_key_button');
+        const hint = byId('hud_menu_ep_key_hint');
+        if (!container || !hint) return;
+        container.replaceChildren();
+        const url = normalizeEndpointUrl(byId('hud_menu_ep_url')?.value ?? '');
+        if (!isValidEndpointUrl(url)) {
+            hint.textContent = 'Enter a valid endpoint URL first, then save its API key in SillyTavern\'s key manager.';
+            return;
+        }
+
+        let providerRequests = null;
+        try {
+            providerRequests = globalThis.SillyTavern?.getContext?.().providerRequests ?? null;
+        } catch {
+            providerRequests = null;
+        }
+
+        const host = endpointHost(url);
+        if (providerRequests && typeof providerRequests.createKeyButton === 'function') {
+            const button = providerRequests.createKeyButton(url, { label: 'API Key' });
+            if (button) container.append(button);
+            let hasKey = false;
+            try {
+                hasKey = Boolean(providerRequests.hasKey?.(url));
+            } catch {
+                hasKey = false;
+            }
+            hint.textContent = hasKey
+                ? `A key is saved for ${host}. Requests are sent through SillyTavern.`
+                : `No key saved for ${host}. Leave it empty for keyless local endpoints, or save a key here (a placeholder works for local servers) so SillyTavern sends the request instead of the browser.`;
+            return;
+        }
+        hint.textContent = 'API key management needs SillyTavern 1.20+. Without a saved key, requests are sent directly from the browser.';
+    }
+
+    function openEndpointSheet(endpoint = null) {
+        endpointEditingId = endpoint?.id ?? null;
+        const title = byId('hud_menu_endpoint_sheet_title');
+        if (title) title.textContent = endpoint ? 'Edit endpoint' : 'New endpoint';
+        const nameInput = byId('hud_menu_ep_name');
+        const urlInput = byId('hud_menu_ep_url');
+        const modelInput = byId('hud_menu_ep_model');
+        if (nameInput) nameInput.value = endpoint?.name ?? '';
+        if (urlInput) urlInput.value = endpoint?.baseUrl ?? '';
+        if (modelInput) modelInput.value = endpoint?.model ?? '';
+        const select = byId('hud_menu_ep_model_select');
+        if (select) select.replaceChildren();
+        setHidden(select, true);
+        const modelHint = byId('hud_menu_ep_model_hint');
+        if (modelHint) modelHint.textContent = 'Tap Load models to list the models offered by the endpoint, or type a model ID.';
+        showError(byId('hud_menu_ep_error'), '');
+        updateEndpointKeyButton();
+        setHidden(byId('hud_menu_endpoint_backdrop'), false);
+        setHidden(byId('hud_menu_endpoint_sheet'), false);
+    }
+
+    function closeEndpointSheet() {
+        endpointEditingId = null;
+        setHidden(byId('hud_menu_endpoint_backdrop'), true);
+        setHidden(byId('hud_menu_endpoint_sheet'), true);
+        showError(byId('hud_menu_ep_error'), '');
+    }
+
+    async function loadModelsFromSheet() {
+        const errorEl = byId('hud_menu_ep_error');
+        showError(errorEl, '');
+        const button = byId('hud_menu_ep_load_models');
+        if (!button || button.disabled) return;
+
+        const url = normalizeEndpointUrl(byId('hud_menu_ep_url')?.value ?? '');
+        if (!isValidEndpointUrl(url)) {
+            showError(errorEl, 'Enter a valid endpoint URL starting with http:// or https:// first.');
+            return;
+        }
+
+        updateEndpointKeyButton();
+        const originalHtml = button.innerHTML;
+        button.disabled = true;
+        button.textContent = 'Loading…';
+        try {
+            const models = await fetchEndpointModels({ baseUrl: url });
+            const select = byId('hud_menu_ep_model_select');
+            const hint = byId('hud_menu_ep_model_hint');
+            if (select) select.replaceChildren();
+            if (models.length === 0) {
+                setHidden(select, true);
+                if (hint) hint.textContent = 'The endpoint did not list any models. Type the model ID manually.';
+                return;
+            }
+            if (select) {
+                const placeholder = document.createElement('option');
+                placeholder.value = '';
+                placeholder.textContent = `Choose a model (${models.length})`;
+                select.append(placeholder);
+                for (const model of models) {
+                    const option = document.createElement('option');
+                    option.value = model;
+                    option.textContent = model;
+                    select.append(option);
+                }
+                const current = (byId('hud_menu_ep_model')?.value ?? '').trim();
+                select.value = models.includes(current) ? current : '';
+            }
+            setHidden(select, false);
+            if (hint) hint.textContent = `Loaded ${models.length} model${models.length === 1 ? '' : 's'}. Pick one or edit the model ID.`;
+        } catch (error) {
+            const hint = byId('hud_menu_ep_model_hint');
+            if (hint) hint.textContent = '';
+            showError(errorEl, `Could not load models: ${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+            button.disabled = false;
+            button.innerHTML = originalHtml;
+        }
+    }
+
+    function saveEndpointFromSheet() {
+        const errorEl = byId('hud_menu_ep_error');
+        showError(errorEl, '');
+        const settings = getSettings();
+        const rawUrl = (byId('hud_menu_ep_url')?.value ?? '').trim();
+        if (!isValidEndpointUrl(rawUrl)) {
+            showError(errorEl, 'Enter a valid endpoint URL starting with http:// or https://.');
+            return;
+        }
+        const model = (byId('hud_menu_ep_model')?.value ?? '').trim().slice(0, MAX_ENDPOINT_MODEL_LENGTH);
+        if (!model) {
+            showError(errorEl, 'Choose a model or type its model ID.');
+            return;
+        }
+        const baseUrl = normalizeEndpointUrl(rawUrl).slice(0, MAX_ENDPOINT_URL_LENGTH);
+        const rawName = (byId('hud_menu_ep_name')?.value ?? '').trim().slice(0, MAX_ENDPOINT_NAME_LENGTH);
+        const name = rawName || endpointHost(baseUrl) || 'Endpoint';
+        const existing = endpointEditingId
+            ? settings.tracking.endpoints.find(endpoint => endpoint.id === endpointEditingId)
+            : null;
+
+        if (existing) {
+            existing.name = name;
+            existing.baseUrl = baseUrl;
+            existing.model = model;
+        } else {
+            if (settings.tracking.endpoints.length >= MAX_ENDPOINTS) {
+                showError(errorEl, `You can add at most ${MAX_ENDPOINTS} endpoints.`);
+                return;
+            }
+            addEndpoint(settings, { name, baseUrl, model });
+        }
+
+        saveSettings();
+        closeEndpointSheet();
+        renderApiPage();
+        options.onTrackingChanged?.();
+        notify('success', existing ? 'Endpoint saved' : 'Endpoint added');
+    }
+
     /* ---------- Profiles ---------- */
 
     function renderProfileSelect(settings) {
@@ -1865,6 +2154,7 @@ export function createHudUI(root, options = {}) {
     function resetProfileState() {
         cancelLayoutDrag();
         if (sheet) closeTrackerSheet();
+        closeEndpointSheet();
         closeProfileRenameDialog();
         closeCharacterPicker();
         cardBoxCache.clear();
@@ -2287,6 +2577,7 @@ export function createHudUI(root, options = {}) {
         resetProfileState();
         if (!isOpen()) return;
         if (view === 'tabEditor') setView('settings');
+        else if (view === 'api') renderApiPage();
         else if (view === 'settings') renderSettings();
         else renderMain();
     }
@@ -2498,10 +2789,12 @@ export function createHudUI(root, options = {}) {
         const isMain = view === 'main';
         const isSettings = view === 'settings';
         const isEditor = view === 'tabEditor';
+        const isApi = view === 'api';
 
         setHidden(byId('hud_menu_main'), !isMain);
         setHidden(byId('hud_menu_settings'), !isSettings);
         setHidden(byId('hud_menu_tab_editor'), !isEditor);
+        setHidden(byId('hud_menu_api_page'), !isApi);
         setHidden(byId('hud_menu_back'), isMain);
         setHidden(byId('hud_menu_settings_btn'), !isMain);
 
@@ -2510,6 +2803,8 @@ export function createHudUI(root, options = {}) {
             title.textContent = 'HUD Menu';
         } else if (isSettings) {
             title.textContent = 'Settings';
+        } else if (isApi) {
+            title.textContent = 'Custom API';
         } else {
             const settings = getSettings();
             const tab = editingTabId ? findTab(settings, editingTabId) : null;
@@ -2518,6 +2813,7 @@ export function createHudUI(root, options = {}) {
 
         if (isMain) renderMain();
         else if (isSettings) renderSettings();
+        else if (isApi) renderApiPage();
         else renderTabEditor();
     }
 
@@ -2530,6 +2826,7 @@ export function createHudUI(root, options = {}) {
 
     function closeOverlay() {
         if (sheet) closeTrackerSheet();
+        closeEndpointSheet();
         closeCropModal();
         closeProfileRenameDialog();
         closeCharacterPicker();
@@ -4860,7 +5157,7 @@ export function createHudUI(root, options = {}) {
         on('hud_menu_close', 'click', closeOverlay);
         on('hud_menu_settings_btn', 'click', () => setView('settings'));
         on('hud_menu_back', 'click', () => {
-            if (view === 'tabEditor') setView('settings');
+            if (view === 'tabEditor' || view === 'api') setView('settings');
             else setView('main');
         });
 
@@ -4943,6 +5240,62 @@ export function createHudUI(root, options = {}) {
             settings.ui.buttonVisible = Boolean(event.target.checked);
             saveSettings();
             applyFabPosition();
+        });
+
+        // Tracking method and tracker agent
+        on('hud_menu_tracking_method', 'click', (event) => {
+            const button = event.target.closest?.('.hud-menu-seg-btn');
+            if (!button) return;
+            const value = button.dataset.value;
+            if (!TRACKING_METHODS.includes(value)) return;
+            const settings = getSettings();
+            if (settings.tracking.method === value) return;
+            settings.tracking.method = value;
+            saveSettings();
+            renderTrackingSettings(settings);
+            options.onTrackingChanged?.();
+        });
+        on('hud_menu_agent_configure', 'click', () => setView('api'));
+        on('hud_menu_agent_system_prompt', 'input', (event) => {
+            const settings = getSettings();
+            const value = String(event.target.value ?? '');
+            const isDefault = value.trim() === '' || value.trim() === DEFAULT_TRACKER_SYSTEM_PROMPT.trim();
+            settings.tracking.systemPrompt = isDefault ? '' : value;
+            saveSettings();
+        });
+        on('hud_menu_agent_prompt_reset', 'click', () => {
+            const settings = getSettings();
+            settings.tracking.systemPrompt = '';
+            saveSettings();
+            const box = byId('hud_menu_agent_system_prompt');
+            if (box) box.value = DEFAULT_TRACKER_SYSTEM_PROMPT;
+            notify('info', 'System prompt reset to default');
+        });
+        on('hud_menu_agent_scan_depth', 'change', (event) => {
+            const settings = getSettings();
+            const input = event.target;
+            const raw = String(input.value ?? '').trim();
+            const parsed = raw === '' ? NaN : Number(raw);
+            const depth = Number.isFinite(parsed)
+                ? clamp(Math.round(parsed), MIN_AGENT_SCAN_DEPTH, MAX_AGENT_SCAN_DEPTH)
+                : DEFAULT_AGENT_SCAN_DEPTH;
+            settings.tracking.scanDepth = depth;
+            input.value = String(depth);
+            saveSettings();
+        });
+
+        // Custom API page and endpoint sheet
+        on('hud_menu_endpoint_add', 'click', () => openEndpointSheet(null));
+        on('hud_menu_endpoint_close', 'click', closeEndpointSheet);
+        on('hud_menu_ep_cancel', 'click', closeEndpointSheet);
+        on('hud_menu_endpoint_backdrop', 'click', closeEndpointSheet);
+        on('hud_menu_ep_save', 'click', saveEndpointFromSheet);
+        on('hud_menu_ep_load_models', 'click', () => { void loadModelsFromSheet(); });
+        on('hud_menu_ep_url', 'change', updateEndpointKeyButton);
+        on('hud_menu_ep_model_select', 'change', (event) => {
+            if (!event.target.value) return;
+            const input = byId('hud_menu_ep_model');
+            if (input) input.value = event.target.value;
         });
 
         // Profiles
@@ -5583,12 +5936,17 @@ export function createHudUI(root, options = {}) {
                 event.preventDefault();
                 return;
             }
+            if (!byId('hud_menu_endpoint_sheet').classList.contains('hud-menu-hidden')) {
+                closeEndpointSheet();
+                event.preventDefault();
+                return;
+            }
             if (sheet) {
                 closeTrackerSheet();
                 event.preventDefault();
                 return;
             }
-            if (view === 'tabEditor') {
+            if (view === 'tabEditor' || view === 'api') {
                 setView('settings');
                 event.preventDefault();
                 return;

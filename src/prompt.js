@@ -351,6 +351,116 @@ export function currentValuesOf(trackers, values) {
 }
 
 /**
+ * Trackers that receive AI values: enabled and not purely decorative (Image blocks).
+ * @param {any[]} trackers
+ */
+function enabledTrackedTrackers(trackers) {
+    return (Array.isArray(trackers) ? trackers : [])
+        .filter(tracker => tracker && tracker.enabled !== false && !isDecorativeTracker(tracker));
+}
+
+/**
+ * Appends the per-tracker description lines shared by the roleplay prompt and the
+ * tracker agent prompt.
+ * @param {string[]} lines
+ * @param {object[]} enabled
+ */
+function pushTrackerDescriptions(lines, enabled) {
+    for (const tracker of enabled) {
+        const label = oneLine(tracker.label) || tracker.key;
+        const prompt = oneLine(tracker.prompt) || label;
+        lines.push(`- "${tracker.key}" | ${label} (${describeKind(tracker)}): ${prompt}`);
+        if (tracker.type === 'group') lines.push(...describeGroup(tracker));
+        else if (tracker.type === 'list') lines.push(...describeList(tracker));
+        else if (tracker.type === 'value') lines.push(...describeValue(tracker));
+        else if (tracker.type === 'bar') lines.push(...describeBars(tracker));
+        else lines.push(...describeTextFields(tracker));
+    }
+}
+
+/**
+ * Default system prompt of the separate tracker agent. It carries the same tracking
+ * instructions as the roleplay prompt (Default method); the tracker definitions, the
+ * output format and the current values are appended automatically by
+ * buildTrackerAgentSystemPrompt().
+ */
+export const DEFAULT_TRACKER_SYSTEM_PROMPT = `[HUD Menu - tracker agent]
+You are the tracker agent for an interactive story. Your only job is to update the HUD panel's tracked values from the story so far, especially the latest events, and keep them consistent with the narrative.
+You receive the tracker definitions below, the current values recorded so far, and the most recent chat messages. Read the current values first, then read the newest messages, then calculate the new values.
+
+At the end of your reply, output exactly one fenced code block in the format shown under "Output format" below (the fence name must be exactly "hud-menu"). Write nothing else: no story text, no explanations, no preamble.
+
+Rules:
+- Include every key listed under "Trackers" in the block, using the same key names.
+- "text" keys: a string of any length (use \\n for line breaks). The tracker's instructions define what to write and how long.
+- "text" keys with several fields: an object whose keys are the field keys listed below; each value is a string of any length.
+- Progress-bar keys with no subjects: a plain JSON number for a one-bar tracker, or an object of plain JSON numbers keyed by the bar keys listed below for a multi-bar tracker.
+- Progress-bar keys with subjects: an object whose keys are subject names; each subject value is an object of plain JSON numbers using the bar keys listed for that tracker.
+- Group keys: an object using the item keys listed for that group; each item value follows the rule of its own type (string, number, array or object) as described for that item.
+- List keys: a JSON array of objects using the field keys listed below; the first field is the entry title and the rest are details. Output [] when there are no entries.
+- Value keys: a plain JSON number only (integer or decimal, e.g. 12 or 12.5). Do not include units, currency symbols, commas, quotes or any text.
+- Keep the JSON valid: double quotes, no comments, no trailing commas.
+- Start from the Current values below. Carry them forward: keep every value that the latest events do not change, and never reset or reroll a value unless the story requires it.
+- When a tracker's instructions involve a calculation (e.g. adding or subtracting when another value reaches a threshold), calculate it from the Current values.
+- Use only the chat messages and current values provided. Do not invent events that did not happen, and do not continue the story.`;
+
+/**
+ * System prompt for the tracker agent: the editable instructions (default: the built-in
+ * tracker prompt) followed by the current tracker definitions, the output format and the
+ * current values. Returns an empty string when no tracker is enabled.
+ * @param {object[]} trackers
+ * @param {Record<string, any>} [values]
+ * @param {string} [customSystemPrompt]
+ * @returns {string}
+ */
+export function buildTrackerAgentSystemPrompt(trackers, values, customSystemPrompt) {
+    const enabled = enabledTrackedTrackers(trackers);
+    if (enabled.length === 0) return '';
+
+    const custom = typeof customSystemPrompt === 'string' ? customSystemPrompt.trim() : '';
+    const base = custom || DEFAULT_TRACKER_SYSTEM_PROMPT;
+
+    const skeleton = {};
+    for (const tracker of enabled) skeleton[tracker.key] = skeletonValue(tracker);
+    const current = currentValuesOf(enabled, values);
+    const hasCurrent = Object.keys(current).length > 0;
+
+    const lines = [];
+    lines.push(base);
+    lines.push('');
+    lines.push('Output format (include every key; replace the values with the updated values):');
+    lines.push('```' + HUD_FENCE);
+    lines.push(JSON.stringify(skeleton));
+    lines.push('```');
+    lines.push('');
+    if (hasCurrent) {
+        lines.push('Current values (latest recorded state, carried from previous replies):');
+        lines.push(JSON.stringify(current));
+    } else {
+        lines.push('Current values: none recorded yet. Choose sensible starting values from the story.');
+    }
+    lines.push('');
+    lines.push('Trackers:');
+    pushTrackerDescriptions(lines, enabled);
+    return lines.join('\n');
+}
+
+/** Short context note injected into the roleplay AI in Custom API mode. */
+export const ROLEPLAY_STATUS_PROMPT = `[HUD Menu - status]
+A fenced "hud-menu" JSON block at the end of an assistant reply holds the story's tracked status (for example health, energy, money or inventory). Use those values silently for continuity in the story. Never write, repeat or edit a "hud-menu" block yourself; the tracker is updated separately.`;
+
+/**
+ * Text injected into the roleplay AI in Custom API mode: it only explains the status
+ * block it can see in its own previous replies, without asking it to write one.
+ * Returns an empty string when no tracker is enabled.
+ * @param {object[]} trackers
+ * @returns {string}
+ */
+export function buildRoleplayStatusPrompt(trackers) {
+    return enabledTrackedTrackers(trackers).length > 0 ? ROLEPLAY_STATUS_PROMPT : '';
+}
+
+/**
  * Builds the text injected through setExtensionPrompt().
  * Returns an empty string when no tracker is enabled.
  * @param {object[]} trackers
@@ -358,8 +468,7 @@ export function currentValuesOf(trackers, values) {
  * @returns {string}
  */
 export function buildHudPrompt(trackers, values) {
-    const enabled = (Array.isArray(trackers) ? trackers : [])
-        .filter(tracker => tracker && tracker.enabled !== false && !isDecorativeTracker(tracker));
+    const enabled = enabledTrackedTrackers(trackers);
     if (enabled.length === 0) return '';
 
     const skeleton = {};
@@ -400,17 +509,7 @@ export function buildHudPrompt(trackers, values) {
     }
     lines.push('');
     lines.push('Trackers:');
-
-    for (const tracker of enabled) {
-        const label = oneLine(tracker.label) || tracker.key;
-        const prompt = oneLine(tracker.prompt) || label;
-        lines.push(`- "${tracker.key}" | ${label} (${describeKind(tracker)}): ${prompt}`);
-        if (tracker.type === 'group') lines.push(...describeGroup(tracker));
-        else if (tracker.type === 'list') lines.push(...describeList(tracker));
-        else if (tracker.type === 'value') lines.push(...describeValue(tracker));
-        else if (tracker.type === 'bar') lines.push(...describeBars(tracker));
-        else lines.push(...describeTextFields(tracker));
-    }
+    pushTrackerDescriptions(lines, enabled);
 
     return lines.join('\n');
 }

@@ -8,6 +8,7 @@ import { cardBaseId, cleanSubjectName, subjectNameKey } from './subjects.js';
 import {
     BACKGROUND_MODES,
     DEFAULT_BACKGROUND_OPACITY,
+    DEFAULT_AGENT_SCAN_DEPTH,
     DEFAULT_BAR_COLOR,
     DEFAULT_BAR_MAX,
     DEFAULT_BAR_MIN,
@@ -15,11 +16,18 @@ import {
     DEFAULT_FONT_SIZE,
     DEFAULT_LIST_FIELDS,
     DEFAULT_SETTINGS,
+    DEFAULT_TRACKING_METHOD,
     IMAGE_BORDERS,
     LEGACY_DEFAULT_KEEP_REPLIES,
+    MAX_AGENT_PROMPT_LENGTH,
+    MAX_AGENT_SCAN_DEPTH,
     MAX_BARS,
     MAX_DELTA_DEPTH,
     MAX_EMOJI_LENGTH,
+    MAX_ENDPOINT_MODEL_LENGTH,
+    MAX_ENDPOINT_NAME_LENGTH,
+    MAX_ENDPOINT_URL_LENGTH,
+    MAX_ENDPOINTS,
     MAX_FIELDS,
     MAX_FONT_SIZE,
     MAX_GROUP_ITEMS,
@@ -32,11 +40,13 @@ import {
     MAX_TAB_NAME_LENGTH,
     MAX_UNIT_LENGTH,
     METER_COLORS,
+    MIN_AGENT_SCAN_DEPTH,
     MIN_DELTA_DEPTH,
     MIN_FONT_SIZE,
     MODULE_NAME,
     SUBJECT_SOURCES,
     TRACKER_TYPES,
+    TRACKING_METHODS,
 } from './config.js';
 
 const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -682,6 +692,67 @@ function normalizeTabs(rawTabs) {
 }
 
 /**
+ * Repairs one custom API endpoint entry.
+ * @param {any} raw
+ * @param {Set<string>} usedIds
+ * @param {number} index 0-based position, used for the default name
+ * @returns {{ id: string, name: string, baseUrl: string, model: string }}
+ */
+function normalizeEndpointEntry(raw, usedIds, index) {
+    const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    let id = typeof source.id === 'string' && source.id ? source.id.slice(0, 80) : uid('ep');
+    while (usedIds.has(id)) id = uid('ep');
+    usedIds.add(id);
+    const rawName = typeof source.name === 'string' ? source.name.trim() : '';
+    const baseUrl = typeof source.baseUrl === 'string'
+        ? source.baseUrl.trim().slice(0, MAX_ENDPOINT_URL_LENGTH)
+        : '';
+    const model = typeof source.model === 'string'
+        ? source.model.trim().slice(0, MAX_ENDPOINT_MODEL_LENGTH)
+        : '';
+    return {
+        id,
+        name: (rawName || `Endpoint ${index + 1}`).slice(0, MAX_ENDPOINT_NAME_LENGTH),
+        baseUrl,
+        model,
+    };
+}
+
+/**
+ * Normalizes the tracking settings: method, scan depth, tracker agent system prompt and
+ * custom API endpoints. Mutates and returns `raw`.
+ * @param {any} raw
+ */
+export function normalizeTracking(raw) {
+    const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const method = TRACKING_METHODS.includes(source.method) ? source.method : DEFAULT_TRACKING_METHOD;
+
+    const scanRaw = typeof source.scanDepth === 'number' ? source.scanDepth : Number(source.scanDepth);
+    const scanDepth = Number.isFinite(scanRaw)
+        ? Math.min(MAX_AGENT_SCAN_DEPTH, Math.max(MIN_AGENT_SCAN_DEPTH, Math.round(scanRaw)))
+        : DEFAULT_AGENT_SCAN_DEPTH;
+
+    const systemPrompt = typeof source.systemPrompt === 'string'
+        ? source.systemPrompt.slice(0, MAX_AGENT_PROMPT_LENGTH)
+        : '';
+
+    const endpoints = [];
+    const usedIds = new Set();
+    for (const entry of Array.isArray(source.endpoints) ? source.endpoints : []) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+        endpoints.push(normalizeEndpointEntry(entry, usedIds, endpoints.length));
+        if (endpoints.length >= MAX_ENDPOINTS) break;
+    }
+
+    let activeEndpointId = typeof source.activeEndpointId === 'string' ? source.activeEndpointId : null;
+    if (!endpoints.some(endpoint => endpoint.id === activeEndpointId)) {
+        activeEndpointId = endpoints[0]?.id ?? null;
+    }
+
+    return { method, scanDepth, systemPrompt, activeEndpointId, endpoints };
+}
+
+/**
  * Repairs stored settings so older or partial data keeps working. Mutates and returns `raw`.
  *
  * Settings hold `profiles[]` (each with its own tabs, trackers and layout) plus
@@ -701,6 +772,8 @@ export function normalizeSettings(raw) {
         y: Number.isFinite(button.y) ? button.y : null,
     };
     raw.ui.buttonVisible = raw.ui.buttonVisible !== false;
+
+    raw.tracking = normalizeTracking(raw.tracking);
 
     const rawProfiles = Array.isArray(raw.profiles) ? raw.profiles : null;
     const profiles = [];
@@ -778,6 +851,51 @@ export function getActiveProfile(settings) {
  */
 export function activeTabs(settings) {
     return getActiveProfile(settings)?.tabs ?? [];
+}
+
+/**
+ * The custom API endpoint currently selected for the tracker agent, or null.
+ * @param {object} settings
+ * @returns {{ id: string, name: string, baseUrl: string, model: string } | null}
+ */
+export function getActiveEndpoint(settings) {
+    const tracking = settings?.tracking;
+    const endpoints = Array.isArray(tracking?.endpoints) ? tracking.endpoints : [];
+    if (endpoints.length === 0) return null;
+    return endpoints.find(endpoint => endpoint.id === tracking.activeEndpointId) ?? endpoints[0] ?? null;
+}
+
+/**
+ * Adds a custom API endpoint and returns it. The first endpoint becomes the active one.
+ * @param {object} settings
+ * @param {{ name?: string, baseUrl?: string, model?: string }} [data]
+ */
+export function addEndpoint(settings, data = {}) {
+    const tracking = settings.tracking;
+    const usedIds = new Set(tracking.endpoints.map(endpoint => endpoint.id));
+    const endpoint = normalizeEndpointEntry(data, usedIds, tracking.endpoints.length);
+    tracking.endpoints.push(endpoint);
+    if (!tracking.endpoints.some(item => item.id === tracking.activeEndpointId)) {
+        tracking.activeEndpointId = endpoint.id;
+    }
+    return endpoint;
+}
+
+/**
+ * Removes a custom API endpoint. Returns the removed endpoint, or null when it did not exist.
+ * When the active endpoint is removed, the first remaining endpoint becomes active.
+ * @param {object} settings
+ * @param {string} endpointId
+ */
+export function deleteEndpoint(settings, endpointId) {
+    const tracking = settings.tracking;
+    const index = tracking.endpoints.findIndex(endpoint => endpoint.id === endpointId);
+    if (index === -1) return null;
+    const [removed] = tracking.endpoints.splice(index, 1);
+    if (tracking.activeEndpointId === endpointId) {
+        tracking.activeEndpointId = tracking.endpoints[0]?.id ?? null;
+    }
+    return removed;
 }
 
 function profileNamesLower(profiles, extraNames = []) {

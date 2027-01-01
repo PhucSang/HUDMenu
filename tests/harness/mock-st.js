@@ -7,6 +7,7 @@
         listeners: new Map(),
         slashCommands: [],
         chat: [],
+        chatId: 'harness-chat',
         saves: 0,
         toasts: [],
         uploads: new Map(),
@@ -14,6 +15,8 @@
         characters: [],
         characterId: undefined,
         groupId: undefined,
+        name1: 'Max',
+        name2: 'Mira',
     };
 
     const eventTypes = {
@@ -47,6 +50,8 @@
 
     const context = {
         extensionSettings: state.extensionSettings,
+        name1: 'Max',
+        name2: 'Mira',
         get chat() {
             return state.chat;
         },
@@ -58,6 +63,17 @@
         },
         get groupId() {
             return state.groupId;
+        },
+        getCurrentChatId() {
+            return state.chatId ?? null;
+        },
+        substituteParams(text) {
+            return String(text ?? '')
+                .replace(/\{\{user\}\}/gi, state.name1 ?? 'Max')
+                .replace(/\{\{char\}\}/gi, state.name2 ?? 'Mira');
+        },
+        async saveChat() {
+            state.saves++;
         },
         getThumbnailUrl(type, file) {
             return `/thumbnail?type=${type}&file=${encodeURIComponent(file)}`;

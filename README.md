@@ -7,6 +7,7 @@ A mobile-first UI extension for [SillyTavern](https://github.com/SillyTavern/Sil
 - **You define the trackers** — each profile holds its own tabs and trackers, each with a name, a prompt, a data type, and an optional icon.
 - **Five data types** — **Text** (free-form text of any length), **Value** (a single number — integer or decimal — with an optional display unit), **List** (a collapsible list of entries such as quests, each with a title and details you expand by tapping), **Progress bar** (one or more bars for a single value, or one card per subject with a fixed list of names or subjects discovered from the story), or **Group** (several related trackers — Text, Value, List or Progress bar — bundled into one card with a single shared prompt).
 - **Hidden JSON contract** — every AI reply ends with an invisible fenced JSON block that SillyTavern never shows in chat. The HUD parses it and updates the cards.
+- **Two tracking methods** — **Default**: the roleplay AI writes that JSON block itself. **Custom API**: your own tracker agent AI (any OpenAI-compatible endpoint) reads the newest messages and the current values after each reply, calculates the update and writes the block into that reply — with an editable system prompt, a configurable scan depth and per-endpoint model selection.
 
 ## Install
 
@@ -198,7 +199,9 @@ The layout is saved per tab in your settings, so each tab can have its own arran
 
 ### How tracking works
 
-Each turn, SillyTavern inserts an invisible instruction asking the AI to append a block like this to the end of every reply:
+HUD Menu can update its trackers in two ways. Pick the method in **Settings → Tracking**.
+
+**Default** — the roleplay AI writes the JSON itself. Each turn, SillyTavern inserts an invisible instruction asking the AI to append a block like this to the end of every reply:
 
 ````
 ```hud-menu
@@ -210,6 +213,16 @@ Each turn, SillyTavern inserts an invisible instruction asking the AI to append 
 - The injected prompt also repeats the **Current values** read from the latest reply, so even a model that ignores its old JSON block starts from the correct numbers and only changes what the new events require.
 - A display hook strips it from the chat before rendering — including while a reply is still streaming — so you never see the JSON.
 - The newest reply wins; keys missing from the latest block keep their previous value and show a small warning on the card. Deleting messages, swiping, editing, or switching chats recalculates naturally.
+
+**Custom API** — a separate tracker agent AI does the calculation instead. Right after the roleplay AI finishes a reply, the tracker agent runs:
+
+1. It reads the tracker definitions, the current values recorded so far, and the newest chat messages (how many = **Scan depth**, default 2: the latest reply plus the message before it).
+2. It asks your own OpenAI-compatible endpoint (`<URL>/chat/completions`) to calculate the updated values, using the **System prompt** you can edit (the default text is the same tracker instruction the Default method injects, plus the output format and current values, which are appended automatically; the small button restores the default text).
+3. The JSON block it returns is appended to the end of that reply — exactly where the roleplay AI would have written it — and the chat is saved.
+
+The roleplay AI instead gets a short note explaining the status block it can see in its own previous replies (use it silently for continuity, never write one itself). Everything else works as in the Default method: values live in the messages, so deleting, swiping, editing or switching chats rolls back naturally, and the HUD recalculates from the chat on every change.
+
+Custom endpoints are managed on the **Configure API** page (Settings → Tracking → Configure API): add several OpenAI-compatible endpoints, load their model list or type a model ID, and pick the active one. Endpoint requests are sent from your device directly; if the browser is blocked (CORS), or the host needs a key, click **API Key** to save the key in SillyTavern's key manager (1.20+) — SillyTavern's server then sends the request for that host, and the key never touches HUD Menu's settings. If the tracker agent fails (bad URL, wrong key, no JSON in the reply), the reply is left untouched and a toast explains what happened; the next reply tries again.
 
 ### Notes and limitations
 
@@ -230,4 +243,11 @@ npm run check     # syntax check of every module
 ```bash
 node tests/harness/serve.mjs 8765
 # then open http://127.0.0.1:8765/tests/harness/index.html
+```
+
+`tests/harness/mock-api-server.mjs` is a tiny OpenAI-compatible mock endpoint (models list + chat completions returning a fixed JSON block) for trying the **Custom API** tracking method in the harness without a real provider:
+
+```bash
+node tests/harness/mock-api-server.mjs 8899
+# then add http://127.0.0.1:8899/v1 as a Custom API endpoint in the harness
 ```

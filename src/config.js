@@ -82,6 +82,24 @@ export const MAX_EMOJI_LENGTH = 16;
 export const MAX_TAB_NAME_LENGTH = 40;
 export const MAX_PROFILE_NAME_LENGTH = 60;
 
+/** How tracker values get updated: the roleplay AI writes the JSON block, or a separate tracker agent does. */
+export const TRACKING_METHODS = Object.freeze(['default', 'custom-api']);
+export const DEFAULT_TRACKING_METHOD = 'default';
+
+/** How many chat messages the tracker agent reads (1-50, default 2). */
+export const MIN_AGENT_SCAN_DEPTH = 1;
+export const MAX_AGENT_SCAN_DEPTH = 50;
+export const DEFAULT_AGENT_SCAN_DEPTH = 2;
+
+/** Longest custom system prompt for the tracker agent (characters). */
+export const MAX_AGENT_PROMPT_LENGTH = 20000;
+
+/** Custom AI endpoints used by the tracker agent. */
+export const MAX_ENDPOINTS = 10;
+export const MAX_ENDPOINT_NAME_LENGTH = 60;
+export const MAX_ENDPOINT_URL_LENGTH = 500;
+export const MAX_ENDPOINT_MODEL_LENGTH = 200;
+
 /** Largest profile export file accepted on import (bytes). */
 export const MAX_PROFILE_IMPORT_BYTES = 25 * 1024 * 1024;
 export const MAX_KEY_LENGTH = 40;
@@ -101,6 +119,13 @@ export const DEFAULT_SETTINGS = Object.freeze({
     version: 2,
     profiles: [],
     activeProfileId: null,
+    tracking: {
+        method: DEFAULT_TRACKING_METHOD,
+        scanDepth: DEFAULT_AGENT_SCAN_DEPTH,
+        systemPrompt: '',
+        activeEndpointId: null,
+        endpoints: [],
+    },
     ui: {
         button: { x: null, y: null },
         buttonVisible: true,

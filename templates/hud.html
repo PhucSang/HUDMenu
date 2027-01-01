@@ -77,6 +77,41 @@
                         </div>
                     </div>
                     <div class="hud-menu-section">
+                        <div class="hud-menu-section-title">Tracking</div>
+                        <div class="hud-menu-field">
+                            <div class="hud-menu-label">Tracking method</div>
+                            <div id="hud_menu_tracking_method" class="hud-menu-seg" role="group" aria-label="Tracking method">
+                                <button type="button" class="hud-menu-seg-btn interactable" data-value="default">Default</button>
+                                <button type="button" class="hud-menu-seg-btn interactable" data-value="custom-api">Custom API</button>
+                            </div>
+                            <div id="hud_menu_tracking_hint" class="hud-menu-hint"></div>
+                        </div>
+                        <div id="hud_menu_custom_api_opts" class="hud-menu-hidden">
+                            <div class="hud-menu-field">
+                                <div class="hud-menu-label">Tracker agent endpoint</div>
+                                <div id="hud_menu_agent_endpoint_summary" class="hud-menu-hint"></div>
+                                <button id="hud_menu_agent_configure" class="hud-menu-btn interactable" type="button">
+                                    <i class="fa-solid fa-plug" aria-hidden="true"></i> Configure API
+                                </button>
+                            </div>
+                            <div class="hud-menu-field">
+                                <div class="hud-menu-label-row">
+                                    <label for="hud_menu_agent_system_prompt">System prompt</label>
+                                    <button id="hud_menu_agent_prompt_reset" class="hud-menu-icon-btn hud-menu-prompt-reset interactable" type="button" title="Reset to default prompt" aria-label="Reset to default prompt">
+                                        <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+                                    </button>
+                                </div>
+                                <textarea id="hud_menu_agent_system_prompt" class="hud-menu-prompt-textarea" rows="8" spellcheck="false"></textarea>
+                                <div class="hud-menu-hint">The tracker definitions, the output format and the current values from the active profile are appended automatically after this text. Use the small button to restore the default tracker prompt.</div>
+                            </div>
+                            <div class="hud-menu-field">
+                                <label for="hud_menu_agent_scan_depth">Scan depth</label>
+                                <input id="hud_menu_agent_scan_depth" type="number" min="1" max="50" step="1" inputmode="numeric">
+                                <div class="hud-menu-hint">How many recent chat messages the tracker agent reads after each AI reply (default 2: the newest reply and the message before it). It also reads the current tracker values.</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="hud-menu-section">
                         <div class="hud-menu-section-title">Tabs</div>
                         <div id="hud_menu_settings_tabs" class="hud-menu-list"></div>
                         <button id="hud_menu_add_tab" class="hud-menu-btn hud-menu-btn-primary interactable" type="button">
@@ -93,6 +128,19 @@
                         <div class="hud-menu-hint">When the button is hidden, type /hud in the chat to open this menu.</div>
                     </div>
                     <div class="hud-menu-hint">Profiles, tabs and trackers are stored in SillyTavern's settings, not per chat.</div>
+                </div>
+            </div>
+
+            <div id="hud_menu_api_page" class="hud-menu-page hud-menu-hidden">
+                <div class="hud-menu-scroll">
+                    <div class="hud-menu-section">
+                        <div class="hud-menu-section-title">Custom AI endpoints</div>
+                        <div id="hud_menu_endpoint_list" class="hud-menu-list"></div>
+                        <button id="hud_menu_endpoint_add" class="hud-menu-btn hud-menu-btn-primary interactable" type="button">
+                            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add endpoint
+                        </button>
+                        <div class="hud-menu-hint">The tracker agent uses the active endpoint and its model after every AI reply. Endpoints must be OpenAI-compatible (Chat Completions at &lt;URL&gt;/chat/completions). API keys are stored in SillyTavern's key manager for each host — they are never saved in HUD Menu settings.</div>
+                    </div>
                 </div>
             </div>
 
@@ -403,6 +451,46 @@
         <div class="hud-menu-sheet-foot">
             <button id="hud_menu_tr_cancel" class="hud-menu-btn interactable" type="button">Cancel</button>
             <button id="hud_menu_tr_save" class="hud-menu-btn hud-menu-btn-primary interactable" type="button">Save</button>
+        </div>
+    </div>
+
+    <div id="hud_menu_endpoint_backdrop" class="hud-menu-sheet-backdrop hud-menu-hidden"></div>
+    <div id="hud_menu_endpoint_sheet" class="hud-menu-sheet hud-menu-hidden" role="dialog" aria-modal="true" aria-label="Custom API endpoint">
+        <div class="hud-menu-sheet-head">
+            <h3 id="hud_menu_endpoint_sheet_title">New endpoint</h3>
+            <button id="hud_menu_endpoint_close" class="hud-menu-icon-btn interactable" type="button" aria-label="Close" title="Close">
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+            </button>
+        </div>
+        <div class="hud-menu-sheet-scroll">
+            <div class="hud-menu-field">
+                <label for="hud_menu_ep_name">Name</label>
+                <input id="hud_menu_ep_name" type="text" maxlength="60" autocomplete="off" placeholder="e.g. OpenRouter tracker">
+            </div>
+            <div class="hud-menu-field">
+                <label for="hud_menu_ep_url">Endpoint URL <span class="hud-menu-req">*</span></label>
+                <input id="hud_menu_ep_url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://api.example.com/v1">
+                <div class="hud-menu-hint">OpenAI-compatible base URL, normally ending in /v1 (not /chat/completions).</div>
+            </div>
+            <div class="hud-menu-field">
+                <div class="hud-menu-label">API key</div>
+                <div id="hud_menu_ep_key_button" class="hud-menu-key-row"></div>
+                <div id="hud_menu_ep_key_hint" class="hud-menu-hint"></div>
+            </div>
+            <div class="hud-menu-field">
+                <label for="hud_menu_ep_model">Model <span class="hud-menu-req">*</span></label>
+                <input id="hud_menu_ep_model" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="e.g. gpt-4o-mini">
+                <button id="hud_menu_ep_load_models" class="hud-menu-btn interactable" type="button">
+                    <i class="fa-solid fa-list" aria-hidden="true"></i> Load models
+                </button>
+                <select id="hud_menu_ep_model_select" class="hud-menu-model-select hud-menu-hidden" aria-label="Available models"></select>
+                <div id="hud_menu_ep_model_hint" class="hud-menu-hint">Tap Load models to list the models offered by the endpoint, or type a model ID.</div>
+            </div>
+            <div id="hud_menu_ep_error" class="hud-menu-error hud-menu-hidden"></div>
+        </div>
+        <div class="hud-menu-sheet-foot">
+            <button id="hud_menu_ep_cancel" class="hud-menu-btn interactable" type="button">Cancel</button>
+            <button id="hud_menu_ep_save" class="hud-menu-btn hud-menu-btn-primary interactable" type="button">Save</button>
         </div>
     </div>
 
